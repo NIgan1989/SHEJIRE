@@ -15,12 +15,16 @@ import {
   Database, 
   Users,
   Send,
-  Trash2
+  Trash2,
+  Bookmark,
+  BookmarkCheck,
+  Image as ImageIcon
 } from 'lucide-react';
 import { Language, Post, UserProfile } from '../types';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import { auth, db, handleFirestoreError, OperationType, signInWithPopup, GoogleAuthProvider, getDoc, collection, addDoc, onSnapshot, query, orderBy, updateDoc, doc, deleteDoc, serverTimestamp, where, increment } from '../firebase';
+import { auth, db, handleFirestoreError, OperationType, signInWithPopup, GoogleAuthProvider, getDoc, collection, addDoc, onSnapshot, query, orderBy, updateDoc, doc, deleteDoc, serverTimestamp, where, increment, getDocs, setDoc } from '../firebase';
+import StoriesCarousel from './StoriesCarousel';
 
 function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -61,6 +65,21 @@ export default function FeedSection({
   const [loading, setLoading] = useState(true);
   const [activeComments, setActiveComments] = useState<string | null>(null);
   const [filterType, setFilterType] = useState<string | 'all'>('all');
+  const [bookmarkedPosts, setBookmarkedPosts] = useState<Set<string>>(new Set());
+  const [imageUrl, setImageUrl] = useState('');
+  const [showImageInput, setShowImageInput] = useState(false);
+  const [animatingReaction, setAnimatingReaction] = useState<string | null>(null);
+
+  // Load bookmarks
+  useEffect(() => {
+    if (!userProfile?.id) return;
+    const q = query(collection(db, 'bookmarks'), where('userId', '==', userProfile.id));
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      const ids = new Set(snapshot.docs.map(d => d.data().postId as string));
+      setBookmarkedPosts(ids);
+    });
+    return () => unsubscribe();
+  }, [userProfile?.id]);
 
   useEffect(() => {
     const path = 'posts';
@@ -79,8 +98,46 @@ export default function FeedSection({
     return () => unsubscribe();
   }, []);
 
+  const handleBookmark = async (postId: string) => {
+    if (!userProfile) return;
+    const isBookmarked = bookmarkedPosts.has(postId);
+    
+    if (isBookmarked) {
+      // Remove bookmark
+      try {
+        const q = query(
+          collection(db, 'bookmarks'),
+          where('userId', '==', userProfile.id),
+          where('postId', '==', postId)
+        );
+        const snapshot = await getDocs(q);
+        snapshot.docs.forEach(async (d) => {
+          await deleteDoc(doc(db, 'bookmarks', d.id));
+        });
+      } catch (error) {
+        console.error("Error removing bookmark:", error);
+      }
+    } else {
+      // Add bookmark
+      try {
+        await addDoc(collection(db, 'bookmarks'), {
+          userId: userProfile.id,
+          postId,
+          createdAt: Date.now()
+        });
+      } catch (error) {
+        console.error("Error adding bookmark:", error);
+      }
+    }
+  };
+
   const handleReaction = async (post: any, type: string) => {
     if (!userProfile || userProfile.id === post.authorId) return;
+    
+    // Animate reaction
+    setAnimatingReaction(`${post.id}-${type}`);
+    setTimeout(() => setAnimatingReaction(null), 600);
+    
     const postRef = doc(db, 'posts', post.id);
     const path = `posts/${post.id}`;
     try {
@@ -112,7 +169,7 @@ export default function FeedSection({
   const handleCreatePost = async () => {
     if (!newPostContent.trim() || !userProfile) return;
     
-    const postData = {
+    const postData: Record<string, unknown> = {
       authorId: userProfile.id,
       userName: userProfile.name || t("Аноним", "Аноним"),
       userClan: userProfile.clanName || '',
@@ -122,6 +179,9 @@ export default function FeedSection({
       reactions: { rahmet: 0, maktanysh: 0, suraq: 0, tuys: 0, derekter: 0 },
       createdAt: Date.now()
     };
+    if (imageUrl.trim()) {
+      postData.imageUrl = imageUrl.trim();
+    }
 
     const path = 'posts';
     try {
@@ -130,6 +190,8 @@ export default function FeedSection({
         verified: userProfile.verified || false
       });
       setNewPostContent('');
+      setImageUrl('');
+      setShowImageInput(false);
     } catch (error) {
       handleFirestoreError(error, OperationType.CREATE, path);
     }
@@ -203,6 +265,9 @@ export default function FeedSection({
 
   return (
     <div className="max-w-3xl mx-auto px-4 py-6 space-y-6">
+      {/* Stories Carousel */}
+      <StoriesCarousel lang={lang} t={t} userProfile={userProfile} />
+
       {/* Create Post */}
       {userProfile && (
         <div className="bg-white/[0.03] backdrop-blur-xl border border-white/10 rounded-2xl p-6 flex flex-col md:flex-row gap-5 group relative overflow-hidden transition-all hover:bg-white/[0.05]">
@@ -223,8 +288,39 @@ export default function FeedSection({
               className="w-full bg-transparent border-none focus:ring-0 resize-none text-[#F0ECD8] text-base placeholder:text-white/20 outline-none min-h-[80px]"
               rows={3}
             />
+            {/* Image URL Input */}
+            {showImageInput && (
+              <div className="flex gap-2 items-center">
+                <input
+                  type="url"
+                  value={imageUrl}
+                  onChange={e => setImageUrl(e.target.value)}
+                  placeholder={t("Сурет сілтемесін қойыңыз...", "Вставьте ссылку на изображение...")}
+                  className="flex-1 bg-white/5 border border-white/10 rounded-xl px-4 py-2 text-sm focus:outline-none focus:border-[#C8A84B]/50 placeholder:text-white/20"
+                />
+                <button onClick={() => { setShowImageInput(false); setImageUrl(''); }} className="p-2 text-white/30 hover:text-white/60">
+                  <Trash2 size={16} />
+                </button>
+              </div>
+            )}
+            {imageUrl && (
+              <div className="relative rounded-xl overflow-hidden border border-white/10 max-h-48">
+                <img src={imageUrl} alt="" className="w-full h-full object-cover" />
+              </div>
+            )}
+
             <div className="flex flex-col sm:flex-row justify-between items-center gap-4 pt-4 border-t border-white/5">
-              <div className="flex gap-1.5 flex-wrap justify-center">
+              <div className="flex gap-1.5 flex-wrap justify-center items-center">
+                <button
+                  onClick={() => setShowImageInput(!showImageInput)}
+                  className={cn(
+                    "p-2 rounded-lg transition-all border",
+                    showImageInput ? "bg-[#C8A84B]/20 text-[#C8A84B] border-[#C8A84B]/30" : "bg-white/5 text-white/40 border-white/10 hover:bg-white/10"
+                  )}
+                  title={t("Сурет қосу", "Добавить изображение")}
+                >
+                  <ImageIcon size={14} />
+                </button>
                 {['history', 'shejire', 'batyr', 'suraq', 'maqal'].map((type) => (
                   <button 
                     key={type} 
@@ -358,18 +454,25 @@ export default function FeedSection({
               </div>
 
               {/* Content */}
-              <div className="relative z-10">
+              <div className="relative z-10 space-y-3">
                 <p className="text-[#F0ECD8]/80 leading-relaxed whitespace-pre-wrap text-base font-serif italic">
                   {post.content}
                 </p>
+                {post.imageUrl && (
+                  <div className="rounded-2xl overflow-hidden border border-white/10">
+                    <img src={post.imageUrl} alt="" className="w-full max-h-96 object-cover" loading="lazy" />
+                  </div>
+                )}
               </div>
 
               {/* Reactions */}
               <div className="flex gap-1.5 pt-4 border-t border-white/5 overflow-x-auto scrollbar-hide relative z-10">
                 {REACTION_TYPES.map((reaction) => (
-                  <button 
+                  <motion.button 
                     key={reaction.id}
                     onClick={() => handleReaction(post, reaction.id)}
+                    animate={animatingReaction === `${post.id}-${reaction.id}` ? { scale: [1, 1.3, 1] } : {}}
+                    transition={{ duration: 0.3 }}
                     className={cn(
                       "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all shrink-0 border",
                       post.reactions?.[reaction.id] > 0
@@ -380,7 +483,7 @@ export default function FeedSection({
                     {React.createElement(reaction.icon as React.ElementType, { size: 12 })}
                     <span>{post.reactions?.[reaction.id] || 0}</span>
                     <span className="opacity-40">{reaction.label[lang]}</span>
-                  </button>
+                  </motion.button>
                 ))}
                 <button 
                   onClick={() => setActiveComments(activeComments === post.id ? null : post.id)}
@@ -401,6 +504,21 @@ export default function FeedSection({
                   <Share2 size={12} />
                   <span>{t("Бөлісу", "Поделиться")}</span>
                 </button>
+                {/* Bookmark Button */}
+                {userProfile && (
+                  <motion.button
+                    onClick={() => handleBookmark(post.id)}
+                    whileTap={{ scale: 0.85 }}
+                    className={cn(
+                      "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all shrink-0 border ml-auto",
+                      bookmarkedPosts.has(post.id)
+                        ? "bg-[#C8A84B]/20 text-[#C8A84B] border-[#C8A84B]/30"
+                        : "bg-white/5 text-white/40 hover:bg-white/10 border-white/5"
+                    )}
+                  >
+                    {bookmarkedPosts.has(post.id) ? <BookmarkCheck size={12} /> : <Bookmark size={12} />}
+                  </motion.button>
+                )}
               </div>
 
               {/* Comments Section */}

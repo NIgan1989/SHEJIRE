@@ -125,3 +125,40 @@ export interface Conversation {
   lastMessageSenderId: string;
   unreadCount: Record<string, number>;
 }
+
+export interface Story {
+  id: string;
+  userId: string;
+  userName: string;
+  userPhoto: string;
+  userClan?: string;
+  type: 'text' | 'image' | 'quote';
+  content: string;
+  imageUrl?: string;
+  backgroundColor?: string;
+  createdAt: number;
+  expiresAt: number;
+  viewedBy?: string[];
+}
+
+export interface CulturalEvent {
+  id: string;
+  title: string;
+  titleKaz: string;
+  description: string;
+  descriptionKaz: string;
+  date: number;
+  endDate?: number;
+  type: 'holiday' | 'gathering' | 'memorial' | 'cultural';
+  location?: string;
+  imageUrl?: string;
+  createdBy?: string;
+  attendees?: string[];
+}
+
+export interface Bookmark {
+  id: string;
+  userId: string;
+  postId: string;
+  createdAt: number;
+}

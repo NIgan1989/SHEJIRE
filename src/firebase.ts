@@ -4,11 +4,15 @@ const env = (import.meta as any).env || {};
 const supabaseUrl = env.VITE_SUPABASE_URL || env.SUPABASE_URL;
 const supabaseAnonKey = env.VITE_SUPABASE_ANON_KEY || env.SUPABASE_ANON_KEY;
 
-if (!supabaseUrl || !supabaseAnonKey) {
-  throw new Error('Supabase credentials are missing. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.');
+export const DEMO_MODE = !supabaseUrl || !supabaseAnonKey;
+
+if (DEMO_MODE) {
+  console.warn('Supabase credentials are missing. Running in demo mode with local-only data.');
 }
 
-export const supabase = createClient(supabaseUrl, supabaseAnonKey);
+export const supabase = DEMO_MODE
+  ? (null as unknown as ReturnType<typeof createClient>)
+  : createClient(supabaseUrl, supabaseAnonKey);
 export const db = { provider: 'supabase' } as const;
 
 export interface User {
@@ -52,6 +56,10 @@ export class GoogleAuthProvider {
 }
 
 export async function signInWithPopup(_auth: typeof auth, _provider: GoogleAuthProvider) {
+  if (DEMO_MODE) {
+    console.warn('Demo mode: signInWithPopup is a no-op');
+    return { data: null, error: null };
+  }
   const result = await supabase.auth.signInWithOAuth({
     provider: 'google',
     options: {
@@ -65,12 +73,20 @@ export async function signInWithPopup(_auth: typeof auth, _provider: GoogleAuthP
 }
 
 export async function signOut(_auth: typeof auth) {
+  if (DEMO_MODE) {
+    auth.currentUser = null;
+    return { error: null };
+  }
   const result = await supabase.auth.signOut();
   auth.currentUser = null;
   return result;
 }
 
 export function onAuthStateChanged(_auth: typeof auth, callback: (user: User | null) => void) {
+  if (DEMO_MODE) {
+    callback(null);
+    return () => {};
+  }
   supabase.auth.getUser().then(({ data }) => {
     auth.currentUser = data.user ? mapAuthUser(data.user) : null;
     callback(auth.currentUser);
@@ -253,12 +269,36 @@ export function serverTimestamp() {
   return Date.now();
 }
 
+type ArrayUnionValue = {
+  __operation: 'arrayUnion';
+  elements: any[];
+};
+
+type ArrayRemoveValue = {
+  __operation: 'arrayRemove';
+  elements: any[];
+};
+
+export function arrayUnion(...elements: any[]): ArrayUnionValue {
+  return { __operation: 'arrayUnion', elements };
+}
+
+export function arrayRemove(...elements: any[]): ArrayRemoveValue {
+  return { __operation: 'arrayRemove', elements };
+}
+
 const applyTransforms = (input: any): any => {
   if (Array.isArray(input)) {
     return input.map(applyTransforms);
   }
   if (isObject(input)) {
     if ((input as IncrementValue).__operation === 'increment') {
+      return input;
+    }
+    if ((input as ArrayUnionValue).__operation === 'arrayUnion') {
+      return input;
+    }
+    if ((input as ArrayRemoveValue).__operation === 'arrayRemove') {
       return input;
     }
     return Object.entries(input).reduce((acc, [key, value]) => {
@@ -270,6 +310,9 @@ const applyTransforms = (input: any): any => {
 };
 
 export async function getDocs(source: FirestoreCollectionRef | FirestoreQuery) {
+  if (DEMO_MODE) {
+    return { docs: [], empty: true, forEach: () => {} };
+  }
   const querySource = source.kind === 'query' ? source : query(source);
   const { target, allWheres, order, limitConstraint } = buildQuery(querySource.path, querySource.constraints);
 
@@ -305,6 +348,9 @@ export async function getDocs(source: FirestoreCollectionRef | FirestoreQuery) {
 }
 
 export async function getDoc(docRef: FirestoreDocRef) {
+  if (DEMO_MODE) {
+    return { exists: () => false, data: () => undefined };
+  }
   const target = resolveCollectionTarget(docRef.collectionPath);
   let request: any = supabase.from(target.table).select('*').eq('id', docRef.id);
 
@@ -329,6 +375,9 @@ export async function getDoc(docRef: FirestoreDocRef) {
 export const getDocFromServer = getDoc;
 
 export async function addDoc(collectionRef: FirestoreCollectionRef, data: Record<string, any>) {
+  if (DEMO_MODE) {
+    return { id: createId() };
+  }
   const target = resolveCollectionTarget(collectionRef.path);
   const payload = sanitizePayload(applyTransforms({ id: createId(), ...target.fixedData, ...data }));
   const { data: inserted, error } = await supabase.from(target.table).insert(payload).select('id').single();
@@ -337,6 +386,7 @@ export async function addDoc(collectionRef: FirestoreCollectionRef, data: Record
 }
 
 export async function setDoc(docRef: FirestoreDocRef, data: Record<string, any>, _options?: { merge?: boolean }) {
+  if (DEMO_MODE) return;
   const target = resolveCollectionTarget(docRef.collectionPath);
   const payload = sanitizePayload(applyTransforms({ id: docRef.id, ...target.fixedData, ...data }));
   const { error } = await supabase.from(target.table).upsert(payload, { onConflict: 'id' });
@@ -344,6 +394,7 @@ export async function setDoc(docRef: FirestoreDocRef, data: Record<string, any>,
 }
 
 export async function updateDoc(docRef: FirestoreDocRef, patch: Record<string, any>) {
+  if (DEMO_MODE) return;
   const currentSnap = await getDoc(docRef);
   if (!currentSnap.exists()) {
     throw new Error(`Document does not exist: ${docRef.path}`);
@@ -361,6 +412,19 @@ export async function updateDoc(docRef: FirestoreDocRef, patch: Record<string, a
     if (isObject(value) && (value as IncrementValue).__operation === 'increment') {
       const currentValue = Number(getByPath(updated, key) || 0);
       setByPath(updated, key, currentValue + (value as IncrementValue).by);
+      continue;
+    }
+
+    if (isObject(value) && (value as ArrayUnionValue).__operation === 'arrayUnion') {
+      const currentArr = Array.isArray(getByPath(updated, key)) ? getByPath(updated, key) : [];
+      const newElements = (value as ArrayUnionValue).elements.filter((el: any) => !currentArr.includes(el));
+      setByPath(updated, key, [...currentArr, ...newElements]);
+      continue;
+    }
+
+    if (isObject(value) && (value as ArrayRemoveValue).__operation === 'arrayRemove') {
+      const currentArr = Array.isArray(getByPath(updated, key)) ? getByPath(updated, key) : [];
+      setByPath(updated, key, currentArr.filter((el: any) => !(value as ArrayRemoveValue).elements.includes(el)));
       continue;
     }
 
@@ -388,6 +452,7 @@ export async function updateDoc(docRef: FirestoreDocRef, patch: Record<string, a
 }
 
 export async function deleteDoc(docRef: FirestoreDocRef) {
+  if (DEMO_MODE) return;
   const target = resolveCollectionTarget(docRef.collectionPath);
   let request: any = supabase.from(target.table).delete().eq('id', docRef.id);
   for (const fixed of target.fixedWheres) {
