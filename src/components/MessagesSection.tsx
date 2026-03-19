@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   MessageCircle, 
@@ -6,10 +6,13 @@ import {
   ArrowLeft, 
   User, 
   Search,
-  ShieldCheck
+  ShieldCheck,
+  Check,
+  CheckCheck,
+  Circle
 } from 'lucide-react';
 import { Language, UserProfile, Message, Conversation } from '../types';
-import { db, handleFirestoreError, OperationType, collection, addDoc, onSnapshot, query, where, orderBy, doc, setDoc, getDocs, limit } from '../firebase';
+import { db, handleFirestoreError, OperationType, collection, addDoc, onSnapshot, query, where, orderBy, doc, setDoc, getDocs, updateDoc, limit } from '../firebase';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 
@@ -40,7 +43,31 @@ export default function MessagesSection({
   const [messageInput, setMessageInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
+  const [onlineUsers, setOnlineUsers] = useState<Set<string>>(new Set());
+  const [typingUsers, setTypingUsers] = useState<Record<string, boolean>>({});
+  const [isCurrentlyTyping, setIsCurrentlyTyping] = useState(false);
+  const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  // Track online status
+  useEffect(() => {
+    if (!userProfile?.id) return;
+    
+    // Set self as online
+    const userRef = doc(db, 'users', userProfile.id);
+    setDoc(userRef, { lastSeen: Date.now(), isOnline: true }, { merge: true }).catch(() => {});
+    
+    // Heartbeat every 30 seconds
+    const heartbeat = setInterval(() => {
+      setDoc(userRef, { lastSeen: Date.now(), isOnline: true }, { merge: true }).catch(() => {});
+    }, 30000);
+    
+    // Set offline on unmount
+    return () => {
+      clearInterval(heartbeat);
+      setDoc(userRef, { isOnline: false, lastSeen: Date.now() }, { merge: true }).catch(() => {});
+    };
+  }, [userProfile?.id]);
 
   // Load conversations
   useEffect(() => {
@@ -63,6 +90,28 @@ export default function MessagesSection({
       } as Conversation));
       setConversations(convos);
       setLoading(false);
+      
+      // Track online status from participant data
+      const participantIds = new Set<string>();
+      convos.forEach(c => c.participants.forEach(p => {
+        if (p !== userProfile.id) participantIds.add(p);
+      }));
+      
+      // Check online status for all participants
+      participantIds.forEach(pid => {
+        getDocs(query(collection(db, 'users'), where('id', '==', pid))).then(snap => {
+          if (!snap.empty) {
+            const userData = snap.docs[0].data();
+            const isOnline = userData.isOnline && (Date.now() - (userData.lastSeen || 0)) < 60000;
+            setOnlineUsers(prev => {
+              const next = new Set(prev);
+              if (isOnline) next.add(pid);
+              else next.delete(pid);
+              return next;
+            });
+          }
+        }).catch(() => {});
+      });
     }, (error) => {
       handleFirestoreError(error, OperationType.LIST, path);
     });
@@ -99,6 +148,25 @@ export default function MessagesSection({
       } as Message));
       setMessages(msgs);
       
+      // Mark unread messages as read
+      if (userProfile?.id) {
+        msgs.forEach(msg => {
+          if (msg.senderId !== userProfile.id && !msg.read) {
+            const msgRef = doc(db, `conversations/${activeConversation.id}/messages`, msg.id);
+            updateDoc(msgRef, { read: true, readAt: Date.now() }).catch(() => {});
+          }
+        });
+        
+        // Reset unread count for current user
+        const convRef = doc(db, 'conversations', activeConversation.id);
+        setDoc(convRef, {
+          unreadCount: {
+            ...activeConversation.unreadCount,
+            [userProfile.id]: 0
+          }
+        }, { merge: true }).catch(() => {});
+      }
+      
       // Scroll to bottom
       setTimeout(() => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -108,7 +176,45 @@ export default function MessagesSection({
     });
 
     return () => unsubscribe();
+  }, [activeConversation?.id, userProfile?.id]);
+
+  // Watch typing status
+  useEffect(() => {
+    if (!activeConversation?.id) return;
+    
+    const convRef = doc(db, 'conversations', activeConversation.id);
+    const unsubscribe = onSnapshot(
+      query(collection(db, 'conversations'), where('id', '==', activeConversation.id)),
+      (snapshot) => {
+        if (!snapshot.empty) {
+          const data = snapshot.docs[0].data();
+          const typing = data.typing || {};
+          setTypingUsers(typing);
+        }
+      },
+      () => {}
+    );
+    
+    return () => unsubscribe();
   }, [activeConversation?.id]);
+
+  // Handle typing indicator
+  const handleTyping = useCallback(() => {
+    if (!activeConversation?.id || !userProfile?.id) return;
+    
+    if (!isCurrentlyTyping) {
+      setIsCurrentlyTyping(true);
+      const convRef = doc(db, 'conversations', activeConversation.id);
+      setDoc(convRef, { typing: { [userProfile.id]: true } }, { merge: true }).catch(() => {});
+    }
+    
+    if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+    typingTimeoutRef.current = setTimeout(() => {
+      setIsCurrentlyTyping(false);
+      const convRef = doc(db, 'conversations', activeConversation.id);
+      setDoc(convRef, { typing: { [userProfile.id]: false } }, { merge: true }).catch(() => {});
+    }, 2000);
+  }, [activeConversation?.id, userProfile?.id, isCurrentlyTyping]);
 
   const openOrCreateConversation = async (recipient: UserProfile) => {
     if (!userProfile) return;
@@ -172,6 +278,12 @@ export default function MessagesSection({
 
     const text = messageInput.trim();
     setMessageInput('');
+    
+    // Stop typing indicator
+    setIsCurrentlyTyping(false);
+    if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+    const convTypingRef = doc(db, 'conversations', activeConversation.id);
+    setDoc(convTypingRef, { typing: { [userProfile.id]: false } }, { merge: true }).catch(() => {});
 
     const msgData = {
       conversationId: activeConversation.id,
@@ -180,6 +292,7 @@ export default function MessagesSection({
       senderPhoto: userProfile.photo || '',
       text,
       read: false,
+      readAt: 0,
       createdAt: Date.now()
     };
 
@@ -268,8 +381,12 @@ export default function MessagesSection({
             </div>
             <div className="flex-1 min-w-0">
               <h3 className="font-bold text-[#F0ECD8] truncate">{other.name}</h3>
-              <p className="text-[10px] text-white/30 uppercase tracking-widest font-bold">
-                {t("Жеке чат", "Личный чат")}
+              <p className="text-[10px] text-white/30 uppercase tracking-widest font-bold flex items-center gap-1.5">
+                {onlineUsers.has(other.id || '') ? (
+                  <><Circle size={6} className="fill-green-400 text-green-400" />{t("Онлайн", "Онлайн")}</>
+                ) : (
+                  t("Жеке чат", "Личный чат")
+                )}
               </p>
             </div>
           </div>
@@ -304,15 +421,41 @@ export default function MessagesSection({
                       {msg.text}
                     </div>
                     <div className={cn(
-                      "text-[9px] text-white/20 mt-1 px-1",
-                      isMine ? "text-right" : "text-left"
+                      "text-[9px] text-white/20 mt-1 px-1 flex items-center gap-1",
+                      isMine ? "justify-end" : "justify-start"
                     )}>
                       {formatTime(msg.createdAt)}
+                      {isMine && (
+                        msg.read 
+                          ? <CheckCheck size={10} className="text-[#C8A84B]" />
+                          : <Check size={10} className="text-white/30" />
+                      )}
                     </div>
                   </div>
                 </motion.div>
               );
             })}
+            {/* Typing indicator */}
+            {activeConversation && userProfile && (() => {
+              const otherId = activeConversation.participants.find(p => p !== userProfile.id);
+              const isOtherTyping = otherId && typingUsers[otherId];
+              if (!isOtherTyping) return null;
+              return (
+                <motion.div
+                  initial={{ opacity: 0, y: 5 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="flex justify-start"
+                >
+                  <div className="bg-white/[0.06] border border-white/5 px-4 py-3 rounded-2xl rounded-bl-md">
+                    <div className="flex gap-1">
+                      <span className="w-1.5 h-1.5 bg-white/40 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
+                      <span className="w-1.5 h-1.5 bg-white/40 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
+                      <span className="w-1.5 h-1.5 bg-white/40 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
+                    </div>
+                  </div>
+                </motion.div>
+              );
+            })()}
             <div ref={messagesEndRef} />
           </div>
 
@@ -321,7 +464,10 @@ export default function MessagesSection({
             <div className="flex gap-3 items-end">
               <textarea
                 value={messageInput}
-                onChange={(e) => setMessageInput(e.target.value)}
+                onChange={(e) => {
+                  setMessageInput(e.target.value);
+                  handleTyping();
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
@@ -422,6 +568,9 @@ export default function MessagesSection({
                       <User size={22} className="text-white/30" />
                     )}
                   </div>
+                  {onlineUsers.has(other.id || '') && (
+                    <div className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 bg-green-400 rounded-full border-2 border-[#0A0C10]" />
+                  )}
                   {unread > 0 && (
                     <div className="absolute -top-1 -right-1 w-5 h-5 bg-[#C8A84B] text-black text-[9px] font-black flex items-center justify-center rounded-full border-2 border-[#0A0C10]">
                       {unread > 9 ? '9+' : unread}

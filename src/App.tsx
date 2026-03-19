@@ -40,6 +40,7 @@ import ProfileSection from './components/ProfileSection';
 import NotificationSection from './components/NotificationSection';
 import MessagesSection from './components/MessagesSection';
 import PeopleSection from './components/PeopleSection';
+import EventsSection from './components/EventsSection';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { calculateBadges } from './utils/mockData';
@@ -95,7 +96,7 @@ const updateShejireFunctionDeclaration: FunctionDeclaration = {
 
 export default function App() {
   const [lang, setLang] = useState<Language>('rus');
-  const [activeTab, setActiveTab] = useState<'home' | 'feed' | 'profile' | 'catalog' | 'tree' | 'my' | 'add' | 'about' | 'messages' | 'people' | 'notifications'>('home');
+  const [activeTab, setActiveTab] = useState<'home' | 'feed' | 'profile' | 'catalog' | 'tree' | 'my' | 'add' | 'about' | 'messages' | 'people' | 'notifications' | 'events'>('home');
   const [messageRecipient, setMessageRecipient] = useState<UserProfile | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -493,6 +494,7 @@ export default function App() {
               { id: 'feed', kaz: 'Лента', rus: 'Лента', icon: Compass },
               { id: 'people', kaz: 'Адамдар', rus: 'Люди', icon: Users },
               { id: 'messages', kaz: 'Хабарлама', rus: 'Сообщения', icon: MessageCircle },
+              { id: 'events', kaz: 'Мерекелер', rus: 'События', icon: Globe },
               { id: 'catalog', kaz: 'Рулар', rus: 'Роды', icon: Search },
               { id: 'tree', kaz: 'Шежіре', rus: 'Дерево', icon: TreePine },
             ].map(item => (
@@ -619,6 +621,7 @@ export default function App() {
                   { id: 'feed', kaz: 'Лента', rus: 'Лента', icon: Compass },
                   { id: 'people', kaz: 'Адамдар', rus: 'Люди', icon: Users },
                   { id: 'messages', kaz: 'Хабарлама', rus: 'Сообщения', icon: MessageCircle },
+                  { id: 'events', kaz: 'Мерекелер', rus: 'События', icon: Globe },
                   { id: 'notifications', kaz: 'Хабарлама', rus: 'Уведомления', icon: Bell },
                   { id: 'catalog', kaz: 'Рулар', rus: 'Роды', icon: Search },
                   { id: 'tree', kaz: 'Шежіре', rus: 'Дерево', icon: TreePine },
@@ -798,6 +801,11 @@ export default function App() {
                   setActiveTab('messages');
                 }}
               />
+            </div>
+          )}
+          {activeTab === 'events' && (
+            <div key="events">
+              <EventsSection lang={lang} t={t} userProfile={userProfile} />
             </div>
           )}
           {activeTab === 'catalog' && (
@@ -1012,7 +1020,26 @@ export default function App() {
   );
 }
 
+const KAZAKH_PROVERBS = [
+  { kaz: "Жеті атасын білмеген — жетесіз", rus: "Не знающий семи предков — безродный" },
+  { kaz: "Ағаш тамырымен мықты, адам тегімен мықты", rus: "Дерево крепко корнями, человек — родом" },
+  { kaz: "Отан — отбасынан басталады", rus: "Родина начинается с семьи" },
+  { kaz: "Ер тұрса — елін түзейді, жел тұрса — көлін түзейді", rus: "Встанет герой — поправит народ, подует ветер — поправит озеро" },
+  { kaz: "Бірлік бар жерде — тірлік бар", rus: "Где единство — там жизнь" },
+  { kaz: "Ата-бабаңды құрметтесең, алдыңнан жарық күн туады", rus: "Уважай предков — впереди засияет светлый день" },
+  { kaz: "Туған жердің топырағы алтын", rus: "Земля родного края — золото" },
+  { kaz: "Ел іші — алтын бесік", rus: "Родная земля — золотая колыбель" },
+  { kaz: "Білім — бақыттың кілті", rus: "Знание — ключ к счастью" },
+  { kaz: "Тал бесіктен жер бесікке дейін білім іздеңіз", rus: "Ищите знания от колыбели до могилы" },
+  { kaz: "Шешесіз үйде береке жоқ", rus: "В доме без матери нет благодати" },
+  { kaz: "Ағайын тату болса, ат көп; абысын тату болса, ас көп", rus: "Братья дружны — коней много; снохи дружны — еды много" },
+  { kaz: "Бас кеспек болса да, тіл кеспек жоқ", rus: "Можно отрубить голову, но не язык" },
+  { kaz: "Дос — бейнетте сыналады", rus: "Друг познается в беде" },
+];
+
 function HomeSection({ setActiveTab, lang, t }: { setActiveTab: any, lang: Language, t: any }) {
+  const todayProverb = KAZAKH_PROVERBS[Math.floor(Date.now() / 86400000) % KAZAKH_PROVERBS.length];
+  
   return (
     <motion.div
       initial={{ opacity: 0 }}
@@ -1037,6 +1064,21 @@ function HomeSection({ setActiveTab, lang, t }: { setActiveTab: any, lang: Langu
           transition={{ delay: 0.2, duration: 0.8 }}
           className="z-10 space-y-8 max-w-4xl"
         >
+          {/* Daily Kazakh Proverb */}
+          <motion.div
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.1 }}
+            className="max-w-xl mx-auto p-4 rounded-2xl bg-gradient-to-r from-[#C8A84B]/[0.08] to-[#E5C76B]/[0.04] border border-[#C8A84B]/15 backdrop-blur-sm"
+          >
+            <p className="text-[10px] uppercase tracking-[0.25em] font-bold text-[#C8A84B]/60 mb-2">
+              {t("Күннің нақылы", "Пословица дня")}
+            </p>
+            <p className="text-sm font-serif italic text-[#F0ECD8]/80 leading-relaxed">
+              «{t(todayProverb.kaz, todayProverb.rus)}»
+            </p>
+          </motion.div>
+
           <div className="inline-flex items-center gap-2 px-4 py-1.5 border border-[#C8A84B]/20 rounded-full text-[#C8A84B] text-[10px] font-bold tracking-[0.3em] uppercase bg-[#C8A84B]/[0.05] backdrop-blur-sm">
             <Sparkles size={12} />
             {t("AI көмегімен шежіре", "Шежире с помощью AI")}
@@ -1083,11 +1125,12 @@ function HomeSection({ setActiveTab, lang, t }: { setActiveTab: any, lang: Langu
 
       {/* Feature Cards */}
       <section className="max-w-7xl mx-auto px-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
           {[
             { icon: TreePine, color: '#C8A84B', kaz: 'Шежіре ағашы', rus: 'Дерево шежире', descKaz: 'Интерактивті шежіре ағашы мен жеті ата', descRus: 'Интерактивное дерево и семь предков', tab: 'tree' },
             { icon: Users, color: '#60A5FA', kaz: 'Қауымдастық', rus: 'Сообщество', descKaz: 'Руластарыңызды тауып, байланысыңыз', descRus: 'Находите сородичей и общайтесь', tab: 'people' },
             { icon: MessageCircle, color: '#34D399', kaz: 'Хабарламалар', rus: 'Сообщения', descKaz: 'Жеке чат және руластар', descRus: 'Личный чат и связь с сородичами', tab: 'messages' },
+            { icon: Compass, color: '#A78BFA', kaz: 'Мерекелер', rus: 'Мероприятия', descKaz: 'Мәдени іс-шаралар мен тойлар', descRus: 'Культурные события и праздники', tab: 'events' },
             { icon: Sparkles, color: '#F472B6', kaz: 'AI Көмекші', rus: 'AI Помощник', descKaz: 'Жасанды интеллект руыңызды табады', descRus: 'Искусственный интеллект найдёт ваш род', tab: 'tree' },
           ].map((feature, idx) => (
             <motion.button

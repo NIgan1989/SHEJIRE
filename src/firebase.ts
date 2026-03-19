@@ -253,12 +253,36 @@ export function serverTimestamp() {
   return Date.now();
 }
 
+type ArrayUnionValue = {
+  __operation: 'arrayUnion';
+  elements: any[];
+};
+
+type ArrayRemoveValue = {
+  __operation: 'arrayRemove';
+  elements: any[];
+};
+
+export function arrayUnion(...elements: any[]): ArrayUnionValue {
+  return { __operation: 'arrayUnion', elements };
+}
+
+export function arrayRemove(...elements: any[]): ArrayRemoveValue {
+  return { __operation: 'arrayRemove', elements };
+}
+
 const applyTransforms = (input: any): any => {
   if (Array.isArray(input)) {
     return input.map(applyTransforms);
   }
   if (isObject(input)) {
     if ((input as IncrementValue).__operation === 'increment') {
+      return input;
+    }
+    if ((input as ArrayUnionValue).__operation === 'arrayUnion') {
+      return input;
+    }
+    if ((input as ArrayRemoveValue).__operation === 'arrayRemove') {
       return input;
     }
     return Object.entries(input).reduce((acc, [key, value]) => {
@@ -361,6 +385,19 @@ export async function updateDoc(docRef: FirestoreDocRef, patch: Record<string, a
     if (isObject(value) && (value as IncrementValue).__operation === 'increment') {
       const currentValue = Number(getByPath(updated, key) || 0);
       setByPath(updated, key, currentValue + (value as IncrementValue).by);
+      continue;
+    }
+
+    if (isObject(value) && (value as ArrayUnionValue).__operation === 'arrayUnion') {
+      const currentArr = Array.isArray(getByPath(updated, key)) ? getByPath(updated, key) : [];
+      const newElements = (value as ArrayUnionValue).elements.filter((el: any) => !currentArr.includes(el));
+      setByPath(updated, key, [...currentArr, ...newElements]);
+      continue;
+    }
+
+    if (isObject(value) && (value as ArrayRemoveValue).__operation === 'arrayRemove') {
+      const currentArr = Array.isArray(getByPath(updated, key)) ? getByPath(updated, key) : [];
+      setByPath(updated, key, currentArr.filter((el: any) => !(value as ArrayRemoveValue).elements.includes(el)));
       continue;
     }
 
