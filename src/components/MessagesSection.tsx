@@ -157,14 +157,9 @@ export default function MessagesSection({
           }
         });
         
-        // Reset unread count for current user
-        const convRef = doc(db, 'conversations', activeConversation.id);
-        setDoc(convRef, {
-          unreadCount: {
-            ...activeConversation.unreadCount,
-            [userProfile.id]: 0
-          }
-        }, { merge: true }).catch(() => {});
+          // Reset unread count for current user
+          const convRef = doc(db, 'conversations', activeConversation.id);
+          updateDoc(convRef, { [`unreadCount.${userProfile.id}`]: 0 }).catch(() => {});
       }
       
       // Scroll to bottom
@@ -205,14 +200,14 @@ export default function MessagesSection({
     if (!isCurrentlyTyping) {
       setIsCurrentlyTyping(true);
       const convRef = doc(db, 'conversations', activeConversation.id);
-      setDoc(convRef, { typing: { [userProfile.id]: true } }, { merge: true }).catch(() => {});
+      updateDoc(convRef, { [`typing.${userProfile.id}`]: true }).catch(() => {});
     }
     
     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
     typingTimeoutRef.current = setTimeout(() => {
       setIsCurrentlyTyping(false);
       const convRef = doc(db, 'conversations', activeConversation.id);
-      setDoc(convRef, { typing: { [userProfile.id]: false } }, { merge: true }).catch(() => {});
+      updateDoc(convRef, { [`typing.${userProfile.id}`]: false }).catch(() => {});
     }, 2000);
   }, [activeConversation?.id, userProfile?.id, isCurrentlyTyping]);
 
@@ -283,7 +278,7 @@ export default function MessagesSection({
     setIsCurrentlyTyping(false);
     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
     const convTypingRef = doc(db, 'conversations', activeConversation.id);
-    setDoc(convTypingRef, { typing: { [userProfile.id]: false } }, { merge: true }).catch(() => {});
+    updateDoc(convTypingRef, { [`typing.${userProfile.id}`]: false }).catch(() => {});
 
     const msgData = {
       conversationId: activeConversation.id,
