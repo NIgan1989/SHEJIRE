@@ -1,0 +1,109 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && request.auth.uid == resource.data.userId;
+    }
+
+    function isAuthor() {
+      return isAuthenticated() && request.auth.uid == resource.data.authorId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && 
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+         (request.auth.token.email == "dulat280489@gmail.com" && request.auth.token.email_verified == true));
+    }
+
+    function isValidString(val, min, max) {
+      return val is string && val.size() >= min && val.size() <= max;
+    }
+
+    function isValidOptionalString(val, min, max) {
+      return val == null || (val is string && val.size() >= min && val.size() <= max);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+    
+    function isValidUser(data) {
+      return data.keys().hasOnly(['id', 'name', 'photo', 'zhuzId', 'tribeId', 'clanName', 'region', 'jetiAta', 'badges', 'verified', 'relatives', 'following', 'followers', 'followingClans', 'updatedAt', 'role']) &&
+             isValidString(data.name, 1, 100) &&
+             isValidOptionalString(data.photo, 0, 1000000) && // Base64 photos can be large
+             data.jetiAta is list &&
+             data.badges is list &&
+             data.verified is bool;
+    }
+
+    function isValidPost(data) {
+      return data.keys().hasAll(['authorId', 'type', 'content', 'createdAt']) &&
+             data.authorId == request.auth.uid &&
+             data.type in ['shejire', 'history', 'batyr', 'suraq', 'tamasha', 'maqal'] &&
+             isValidString(data.content, 1, 5000) &&
+             data.reactions is map;
+    }
+
+    function isValidShejire(data) {
+      return data.keys().hasAll(['userId', 'zhuzId', 'tribeId', 'clanName', 'ancestors']) &&
+             data.userId == request.auth.uid &&
+             data.ancestors is list &&
+             data.ancestors.size() <= 7;
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isAuthenticated();
+      allow create: if isOwner(userId) && isValidUser(request.resource.data);
+      allow update: if (isOwner(userId) && isValidUser(request.resource.data) && 
+                       (request.resource.data.role == resource.data.role || isAdmin())) || 
+                       isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    match /shejire/{shejireId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidShejire(request.resource.data);
+      allow update: if (isDocOwner() && isValidShejire(request.resource.data)) || isAdmin();
+      allow delete: if isDocOwner() || isAdmin();
+    }
+
+    match /posts/{postId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidPost(request.resource.data);
+      allow update: if (isAuthor() && isValidPost(request.resource.data)) || 
+                       (isAuthenticated() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])) ||
+                       isAdmin();
+      allow delete: if isAuthor() || isAdmin();
+    }
+
+    match /comments/{commentId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid;
+      allow update: if (isAuthenticated() && resource.data.userId == request.auth.uid) || isAdmin();
+      allow delete: if (isAuthenticated() && resource.data.userId == request.auth.uid) || isAdmin();
+    }
+
+    match /notifications/{notificationId} {
+      allow read: if isAuthenticated() && resource.data.userId == request.auth.uid;
+      allow create: if isAuthenticated();
+      allow update: if isAuthenticated() && resource.data.userId == request.auth.uid && 
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+      allow delete: if isAuthenticated() && resource.data.userId == request.auth.uid;
+    }
+  }
+}

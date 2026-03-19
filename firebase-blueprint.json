@@ -1,0 +1,174 @@
+{
+  "entities": {
+    "ShejireData": {
+      "title": "ShejireData",
+      "description": "User's genealogical data",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "The user's ID"
+        },
+        "zhuzId": {
+          "type": "string",
+          "description": "The ID of the Zhuz"
+        },
+        "tribeId": {
+          "type": "string",
+          "description": "The ID of the tribe"
+        },
+        "clanName": {
+          "type": "string",
+          "description": "The name of the clan"
+        },
+        "ancestors": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The user's 7 ancestors"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The user's children"
+        },
+        "photo": {
+          "type": "string",
+          "description": "The user's photo URL"
+        },
+        "verified": {
+          "type": "boolean",
+          "description": "Whether the user is verified"
+        },
+        "createdAt": {
+          "type": "number",
+          "description": "Timestamp of creation"
+        }
+      },
+      "required": ["userId", "zhuzId", "tribeId", "clanName", "ancestors"]
+    },
+    "Post": {
+      "title": "Post",
+      "description": "User's social post",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "userClan": { "type": "string" },
+        "userPhoto": { "type": "string" },
+        "type": { "type": "string", "enum": ["history", "shejire", "batyr", "suraq", "maqal"] },
+        "content": { "type": "string" },
+        "verified": { "type": "boolean" },
+        "reactions": {
+          "type": "object",
+          "properties": {
+            "rahmet": { "type": "number" },
+            "maktanysh": { "type": "number" },
+            "suraq": { "type": "number" },
+            "tuys": { "type": "number" },
+            "derekter": { "type": "number" }
+          }
+        },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["userId", "userName", "type", "content", "createdAt"]
+    },
+    "Comment": {
+      "title": "Comment",
+      "description": "Comment on a post",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string" },
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "userPhoto": { "type": "string" },
+        "content": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["postId", "userId", "userName", "content", "createdAt"]
+    },
+    "User": {
+      "title": "User",
+      "description": "User profile data",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "photo": { "type": "string" },
+        "zhuzId": { "type": "string" },
+        "tribeId": { "type": "string" },
+        "clanName": { "type": "string" },
+        "region": { "type": "string" },
+        "jetiAta": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "level": { "type": "number" },
+              "name": { "type": "string" }
+            }
+          }
+        },
+        "badges": { "type": "array", "items": { "type": "string" } },
+        "verified": { "type": "boolean" },
+        "relatives": { "type": "array", "items": { "type": "string" } },
+        "following": { "type": "array", "items": { "type": "string" } },
+        "followers": { "type": "array", "items": { "type": "string" } },
+        "followingClans": { "type": "array", "items": { "type": "string" } },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["id", "name"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "User notification",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Recipient ID" },
+        "fromId": { "type": "string", "description": "Sender ID" },
+        "fromName": { "type": "string" },
+        "type": { "type": "string", "enum": ["reaction", "comment", "system"] },
+        "postId": { "type": "string" },
+        "content": { "type": "string" },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["userId", "fromId", "type", "createdAt"]
+    }
+  },
+  "firestore": {
+    "shejire/{shejireId}": {
+      "schema": {
+        "$ref": "#/entities/ShejireData"
+      },
+      "description": "User's genealogical data"
+    },
+    "posts/{postId}": {
+      "schema": {
+        "$ref": "#/entities/Post"
+      },
+      "description": "Social posts"
+    },
+    "comments/{commentId}": {
+      "schema": {
+        "$ref": "#/entities/Comment"
+      },
+      "description": "Post comments"
+    },
+    "users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/User"
+      },
+      "description": "User profiles"
+    },
+    "notifications/{notificationId}": {
+      "schema": {
+        "$ref": "#/entities/Notification"
+      },
+      "description": "User notifications"
+    }
+  }
+}
