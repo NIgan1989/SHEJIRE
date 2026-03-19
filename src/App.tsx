@@ -714,6 +714,7 @@ export default function App() {
                 t={t} 
                 userProfile={userProfile}
                 initialRecipient={messageRecipient}
+                onRecipientConsumed={() => setMessageRecipient(null)}
                 onViewProfile={(profile) => {
                   setViewingProfile(profile);
                   setActiveTab('profile');
