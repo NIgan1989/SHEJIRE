@@ -34,6 +34,7 @@ interface MessagesSectionProps {
   t: (kaz: string, rus: string) => string;
   userProfile: UserProfile | null;
   initialRecipient?: UserProfile | null;
+  onRecipientConsumed?: () => void;
   onViewProfile?: (profile: UserProfile) => void;
 }
 
@@ -42,6 +43,7 @@ export default function MessagesSection({
   t, 
   userProfile,
   initialRecipient,
+  onRecipientConsumed,
   onViewProfile
 }: MessagesSectionProps) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -82,10 +84,11 @@ export default function MessagesSection({
 
   // Handle initial recipient (open conversation from profile)
   useEffect(() => {
-    if (initialRecipient && userProfile) {
+    if (initialRecipient && userProfile && !loading) {
       openOrCreateConversation(initialRecipient);
+      onRecipientConsumed?.();
     }
-  }, [initialRecipient]);
+  }, [initialRecipient, loading]);
 
   // Load messages for active conversation
   useEffect(() => {
@@ -122,14 +125,30 @@ export default function MessagesSection({
   const openOrCreateConversation = async (recipient: UserProfile) => {
     if (!userProfile) return;
 
-    // Check if conversation already exists
-    const existing = conversations.find(c => 
-      c.participants.includes(recipient.id) && c.participants.includes(userProfile.id)
-    );
+    // Check if conversation already exists - query Firestore directly to avoid race conditions
+    try {
+      const q = query(
+        collection(db, 'conversations'),
+        where('participants', 'array-contains', userProfile.id)
+      );
+      const snapshot = await getDocs(q);
+      const existing = snapshot.docs.find(d => 
+        (d.data().participants as string[]).includes(recipient.id)
+      );
 
-    if (existing) {
-      setActiveConversation(existing);
-      return;
+      if (existing) {
+        setActiveConversation({ id: existing.id, ...existing.data() } as Conversation);
+        return;
+      }
+    } catch (error) {
+      // Fallback to local state check
+      const localExisting = conversations.find(c => 
+        c.participants.includes(recipient.id) && c.participants.includes(userProfile.id)
+      );
+      if (localExisting) {
+        setActiveConversation(localExisting);
+        return;
+      }
     }
 
     // Create new conversation
