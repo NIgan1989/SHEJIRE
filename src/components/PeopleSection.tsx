@@ -12,8 +12,7 @@ import {
   Filter
 } from 'lucide-react';
 import { Language, UserProfile } from '../types';
-import { db, handleFirestoreError, OperationType } from '../firebase';
-import { collection, getDocs, query, limit, orderBy } from 'firebase/firestore';
+import { db, handleFirestoreError, OperationType, collection, getDocs, query, limit, orderBy } from '../firebase';
 import { SHEJIRE_DB } from '../constants';
 import { DEMO_USERS } from '../utils/mockData';
 import { clsx, type ClassValue } from 'clsx';

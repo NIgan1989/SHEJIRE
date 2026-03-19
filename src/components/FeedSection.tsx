@@ -20,22 +20,7 @@ import {
 import { Language, Post, UserProfile } from '../types';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import { auth, db, handleFirestoreError, OperationType } from '../firebase';
-import { signInWithPopup, GoogleAuthProvider } from 'firebase/auth';
-import { 
-  getDoc,
-  collection, 
-  addDoc, 
-  onSnapshot, 
-  query, 
-  orderBy, 
-  updateDoc, 
-  doc, 
-  deleteDoc,
-  serverTimestamp,
-  where,
-  increment
-} from 'firebase/firestore';
+import { auth, db, handleFirestoreError, OperationType, signInWithPopup, GoogleAuthProvider, getDoc, collection, addDoc, onSnapshot, query, orderBy, updateDoc, doc, deleteDoc, serverTimestamp, where, increment } from '../firebase';
 
 function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -392,7 +377,7 @@ export default function FeedSection({
                         : "bg-white/5 text-white/40 hover:bg-white/10 border-white/5 hover:border-white/10"
                     )}
                   >
-                    {typeof reaction.icon === 'function' ? <reaction.icon size={12} /> : <reaction.icon size={12} />}
+                    {React.createElement(reaction.icon as React.ElementType, { size: 12 })}
                     <span>{post.reactions?.[reaction.id] || 0}</span>
                     <span className="opacity-40">{reaction.label[lang]}</span>
                   </button>

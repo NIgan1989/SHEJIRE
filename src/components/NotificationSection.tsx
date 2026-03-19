@@ -2,8 +2,7 @@ import React from 'react';
 import { motion } from 'motion/react';
 import { Bell, Heart, MessageCircle, ShieldCheck, Trash2, CheckCircle } from 'lucide-react';
 import { Language, Notification, UserProfile } from '../types';
-import { db, handleFirestoreError, OperationType } from '../firebase';
-import { doc, updateDoc, deleteDoc } from 'firebase/firestore';
+import { db, handleFirestoreError, OperationType, doc, updateDoc, deleteDoc } from '../firebase';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 

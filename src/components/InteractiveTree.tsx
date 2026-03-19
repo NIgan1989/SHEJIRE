@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import * as d3 from 'd3';
 import { UserProfile, ShejireData } from '../types';
+import { SHEJIRE_DB } from '../constants';
 
 interface InteractiveTreeProps {
   user: UserProfile;
@@ -37,6 +38,7 @@ export default function InteractiveTree({ user, lang, t, allShejires, currentUse
     // Root: Kazakh Shejire -> Zhuzes -> Tribes -> Clans -> Ancestors -> Me
     
     const buildHierarchy = () => {
+      const normalize = (value: string) => value.trim().toLowerCase();
       const root: any = { name: t('Қазақ Шежіресі', 'Казахское Шежире'), children: [] };
       
       // Group by Zhuz
@@ -59,14 +61,22 @@ export default function InteractiveTree({ user, lang, t, allShejires, currentUse
         const tribes = Array.from(new Set([...zhuzUsers.map(s => s.tribeId), user.zhuzId === zId ? user.tribeId : null].filter(Boolean)));
         
         tribes.forEach(tId => {
-          const tribeNode: any = { name: tId, id: tId, type: 'tribe', children: [] };
+          const zhuzMeta = SHEJIRE_DB.find(z => z.id === zId);
+          const tribeMeta = zhuzMeta?.tribes.find(tr => tr.id === tId);
+          const tribeName = tribeMeta ? (lang === 'kaz' ? tribeMeta.name_kaz : tribeMeta.name_rus) : tId;
+          const tribeAliases = [tId, tribeMeta?.name_kaz, tribeMeta?.name_rus]
+            .filter(Boolean)
+            .map((name) => normalize(name as string));
+
+          const tribeNode: any = { name: tribeName, id: tId, type: 'tribe', children: [] };
           
           // Group by Clan
           const clanUsers = zhuzUsers.filter(s => s.tribeId === tId);
           const clans = Array.from(new Set([...clanUsers.map(s => s.clanName), user.tribeId === tId ? user.clanName : null].filter(Boolean)));
           
           clans.forEach(cName => {
-            const clanNode: any = { name: cName, id: cName, type: 'clan', children: [] };
+            const isDuplicateTribeClan = tribeAliases.includes(normalize(cName));
+            const clanNode: any = isDuplicateTribeClan ? tribeNode : { name: cName, id: cName, type: 'clan', children: [] };
             
             // Add users and their ancestors
             const usersInClan = clanUsers.filter(s => s.clanName === cName);
@@ -103,7 +113,7 @@ export default function InteractiveTree({ user, lang, t, allShejires, currentUse
               current.children.push({ name: u.userName || u.userId, type: 'relative', id: u.userId });
             });
 
-            if (clanNode.children.length > 0) tribeNode.children.push(clanNode);
+            if (!isDuplicateTribeClan && clanNode.children.length > 0) tribeNode.children.push(clanNode);
           });
 
           if (tribeNode.children.length > 0) zhuzNode.children.push(tribeNode);

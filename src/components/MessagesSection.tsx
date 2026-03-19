@@ -9,19 +9,7 @@ import {
   ShieldCheck
 } from 'lucide-react';
 import { Language, UserProfile, Message, Conversation } from '../types';
-import { db, handleFirestoreError, OperationType } from '../firebase';
-import { 
-  collection, 
-  addDoc, 
-  onSnapshot, 
-  query, 
-  where, 
-  orderBy, 
-  doc, 
-  setDoc,
-  getDocs,
-  limit
-} from 'firebase/firestore';
+import { db, handleFirestoreError, OperationType, collection, addDoc, onSnapshot, query, where, orderBy, doc, setDoc, getDocs, limit } from '../firebase';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 

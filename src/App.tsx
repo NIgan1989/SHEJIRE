@@ -43,9 +43,7 @@ import PeopleSection from './components/PeopleSection';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { calculateBadges } from './utils/mockData';
-import { auth, db, handleFirestoreError, OperationType } from './firebase';
-import { signInWithPopup, GoogleAuthProvider, signOut, onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
-import { collection, doc, setDoc, onSnapshot, getDocs, query, where, orderBy, limit, getDocFromServer } from 'firebase/firestore';
+import { auth, db, handleFirestoreError, OperationType, signInWithPopup, GoogleAuthProvider, signOut, onAuthStateChanged, User as FirebaseUser, collection, doc, setDoc, onSnapshot, getDocs, query, where, orderBy, limit, getDocFromServer } from './firebase';
 
 function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -97,7 +95,7 @@ const updateShejireFunctionDeclaration: FunctionDeclaration = {
 
 export default function App() {
   const [lang, setLang] = useState<Language>('rus');
-  const [activeTab, setActiveTab] = useState<'home' | 'feed' | 'profile' | 'catalog' | 'tree' | 'my' | 'add' | 'about' | 'messages' | 'people'>('home');
+  const [activeTab, setActiveTab] = useState<'home' | 'feed' | 'profile' | 'catalog' | 'tree' | 'my' | 'add' | 'about' | 'messages' | 'people' | 'notifications'>('home');
   const [messageRecipient, setMessageRecipient] = useState<UserProfile | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -136,6 +134,21 @@ export default function App() {
     };
   });
 
+  const saveProfileToDb = useCallback((profile: UserProfile, uid: string, fallbackName?: string) => {
+    const normalizedProfile = {
+      ...profile,
+      id: uid,
+      name: profile.name || fallbackName || '',
+      badges: profile.badges?.length ? profile.badges : calculateBadges(profile),
+      verified: profile.verified ?? false,
+      updatedAt: Date.now()
+    };
+    const path = `users/${uid}`;
+    setDoc(doc(db, 'users', uid), normalizedProfile, { merge: true })
+      .catch(err => handleFirestoreError(err, OperationType.UPDATE, path));
+    return normalizedProfile;
+  }, []);
+
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
@@ -153,6 +166,28 @@ export default function App() {
           }
           return prev;
         });
+
+        const profilePath = `users/${currentUser.uid}`;
+        const profileRef = doc(db, 'users', currentUser.uid);
+        getDocFromServer(profileRef).then((snapshot) => {
+          if (snapshot.exists()) {
+            const remoteProfile = snapshot.data() as UserProfile;
+            const syncedProfile = {
+              ...remoteProfile,
+              id: currentUser.uid,
+              name: remoteProfile.name || currentUser.displayName || ''
+            };
+            setUserProfile(syncedProfile);
+            localStorage.setItem('user_profile', JSON.stringify(syncedProfile));
+            return;
+          }
+          setUserProfile(prev => {
+            if (!prev) return prev;
+            const normalizedProfile = saveProfileToDb(prev, currentUser.uid, currentUser.displayName || '');
+            localStorage.setItem('user_profile', JSON.stringify(normalizedProfile));
+            return normalizedProfile;
+          });
+        }).catch(err => handleFirestoreError(err, OperationType.GET, profilePath));
 
         // Fetch user's shejire from Firebase
         const q = query(collection(db, 'shejire'), where('userId', '==', currentUser.uid));
@@ -192,7 +227,7 @@ export default function App() {
       unsubscribe();
       unsubShejires();
     };
-  }, []);
+  }, [saveProfileToDb]);
 
   useEffect(() => {
     // Only fetch notifications if we have a logged-in user and their profile ID matches
@@ -242,12 +277,36 @@ export default function App() {
     }
   }, [myShejire, user]);
 
+  const handleSaveMyShejire = useCallback(async () => {
+    localStorage.setItem('my_shejire', JSON.stringify(myShejire));
+    if (!user) return;
+    const docId = myShejire.id || user.uid;
+    const path = `shejire/${docId}`;
+    const docRef = doc(collection(db, 'shejire'), docId);
+    try {
+      await setDoc(docRef, {
+        ...myShejire,
+        userId: user.uid,
+        userName: user.displayName || '',
+        createdAt: myShejire.createdAt || Date.now()
+      }, { merge: true });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, path);
+    }
+  }, [myShejire, user]);
+
   const handleLogin = async () => {
     const provider = new GoogleAuthProvider();
     try {
       await signInWithPopup(auth, provider);
     } catch (error) {
       console.error("Login error:", error);
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.includes('Unsupported provider') || message.includes('provider is not enabled')) {
+        alert("В Supabase не включен вход через Google. Откройте Supabase Dashboard → Authentication → Providers → Google и включите провайдер, затем попробуйте снова.");
+        return;
+      }
+      alert("Не удалось выполнить вход. Проверьте настройки Supabase Authentication и попробуйте снова.");
     }
   };
 
@@ -755,6 +814,7 @@ export default function App() {
                 userProfile={userProfile} 
                 myShejire={myShejire}
                 setMyShejire={setMyShejire}
+                onSaveMyShejire={handleSaveMyShejire}
                 exportShejire={exportShejire}
                 setIsChatOpen={setIsChatOpen}
                 setChatInput={setChatInput}
@@ -781,20 +841,31 @@ export default function App() {
             lang={lang} 
             t={t} 
             onComplete={(profile) => {
-              setUserProfile(profile);
-              localStorage.setItem('user_profile', JSON.stringify(profile));
+              const normalizedProfile = {
+                ...profile,
+                id: user?.uid || profile.id,
+                name: profile.name || user?.displayName || '',
+                badges: profile.badges?.length ? profile.badges : calculateBadges(profile),
+                verified: profile.verified ?? false,
+                updatedAt: Date.now()
+              };
+              setUserProfile(normalizedProfile);
+              localStorage.setItem('user_profile', JSON.stringify(normalizedProfile));
+              if (user?.uid) {
+                saveProfileToDb(normalizedProfile, user.uid, user.displayName || '');
+              }
               
               // Sync to myShejire
               const ancestors = Array(8).fill('');
-              profile.jetiAta.forEach((a, i) => {
+              normalizedProfile.jetiAta.forEach((a, i) => {
                 if (i < 8) ancestors[i] = a.name;
               });
               
               setMyShejire(prev => ({
                 ...prev,
-                zhuzId: profile.zhuzId,
-                tribeId: profile.tribeId,
-                clanName: profile.clanName,
+                zhuzId: normalizedProfile.zhuzId,
+                tribeId: normalizedProfile.tribeId,
+                clanName: normalizedProfile.clanName,
                 ancestors
               }));
 
@@ -1326,7 +1397,7 @@ function injectDynamicClans(db: Zhuz[], allShejires: ShejireData[]): Zhuz[] {
 
 import InteractiveTree from './components/InteractiveTree';
 
-function TreeSection({ lang, t, allShejires, userProfile, myShejire, setMyShejire, exportShejire, setIsChatOpen, setChatInput }: { lang: Language, t: any, allShejires: ShejireData[], userProfile: UserProfile | null, myShejire: ShejireData, setMyShejire: any, exportShejire: () => void, setIsChatOpen: (open: boolean) => void, setChatInput: (input: string) => void }) {
+function TreeSection({ lang, t, allShejires, userProfile, myShejire, setMyShejire, onSaveMyShejire, exportShejire, setIsChatOpen, setChatInput }: { lang: Language, t: any, allShejires: ShejireData[], userProfile: UserProfile | null, myShejire: ShejireData, setMyShejire: any, onSaveMyShejire: () => Promise<void>, exportShejire: () => void, setIsChatOpen: (open: boolean) => void, setChatInput: (input: string) => void }) {
   const [expandedZhuz, setExpandedZhuz] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'global' | 'my'>('global');
   const dynamicDb = useMemo(() => injectDynamicClans(SHEJIRE_DB, allShejires), [allShejires]);
@@ -1371,6 +1442,7 @@ function TreeSection({ lang, t, allShejires, userProfile, myShejire, setMyShejir
           setData={setMyShejire} 
           lang={lang} 
           t={t} 
+          onSave={onSaveMyShejire}
           onExport={exportShejire} 
           onAskAI={() => {
             setIsChatOpen(true);
@@ -1431,7 +1503,10 @@ function TreeSection({ lang, t, allShejires, userProfile, myShejire, setMyShejir
   );
 }
 
-function MyShejireSection({ data, setData, lang, t, onExport, onAskAI, userProfile, allShejires }: { data: ShejireData, setData: any, lang: Language, t: any, onExport: () => void, onAskAI: () => void, userProfile: UserProfile | null, allShejires: ShejireData[] }) {
+function MyShejireSection({ data, setData, lang, t, onSave, onExport, onAskAI, userProfile, allShejires }: { data: ShejireData, setData: any, lang: Language, t: any, onSave: () => Promise<void>, onExport: () => void, onAskAI: () => void, userProfile: UserProfile | null, allShejires: ShejireData[] }) {
+  const [isSaving, setIsSaving] = useState(false);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [saveError, setSaveError] = useState('');
   const labels = JETI_ATA_LABELS[lang] || JETI_ATA_LABELS.kaz;
 
   const handleAncestorChange = (idx: number, val: string) => {
@@ -1454,6 +1529,19 @@ function MyShejireSection({ data, setData, lang, t, onExport, onAskAI, userProfi
     const newChildren = [...(data.children || [])];
     newChildren.splice(idx, 1);
     setData({ ...data, children: newChildren });
+  };
+
+  const handleSave = async () => {
+    setSaveError('');
+    setIsSaving(true);
+    try {
+      await onSave();
+      setSavedAt(Date.now());
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -1611,6 +1699,28 @@ function MyShejireSection({ data, setData, lang, t, onExport, onAskAI, userProfi
                   </div>
                 ))}
               </div>
+            </div>
+            <div className="pt-2 border-t border-white/5 space-y-2">
+              <button
+                onClick={handleSave}
+                disabled={isSaving}
+                className={cn(
+                  "w-full py-4 rounded-2xl font-black text-sm uppercase tracking-[0.12em] transition-all border",
+                  isSaving
+                    ? "bg-white/10 text-white/40 border-white/10 cursor-not-allowed"
+                    : "bg-gradient-to-r from-[#C8A84B] to-[#E5C76B] text-black border-[#C8A84B]/50 hover:brightness-110 active:scale-[0.99]"
+                )}
+              >
+                {isSaving ? t("Сақталуда...", "Сохранение...") : t("Сақтау", "Сохранить")}
+              </button>
+              {savedAt && !saveError && (
+                <p className="text-xs text-emerald-400/90">
+                  {t("Сақталды", "Сохранено")} · {new Date(savedAt).toLocaleTimeString()}
+                </p>
+              )}
+              {saveError && (
+                <p className="text-xs text-red-400/90">{saveError}</p>
+              )}
             </div>
           </div>
         </div>
