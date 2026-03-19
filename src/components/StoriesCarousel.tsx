@@ -71,7 +71,7 @@ export default function StoriesCarousel({ lang, t, userProfile }: StoriesCarouse
       const now = Date.now();
       const fetchedStories = snapshot.docs
         .map(d => ({ id: d.id, ...d.data() } as Story))
-        .filter(s => s.expiresAt > now - 24 * 60 * 60 * 1000);
+        .filter(s => s.expiresAt > now);
       setStories(fetchedStories);
     });
 
@@ -114,74 +114,6 @@ export default function StoriesCarousel({ lang, t, userProfile }: StoriesCarouse
     stories: userStories,
     hasUnviewed: userStories.some(s => !s.viewedBy?.includes(userProfile?.id || ''))
   }));
-
-  const handleCreateStory = async () => {
-    if (!storyContent.trim() || !userProfile) return;
-
-    const storyData: Omit<Story, 'id'> = {
-      userId: userProfile.id,
-      userName: userProfile.name,
-      userPhoto: userProfile.photo || '',
-      userClan: userProfile.clanName,
-      type: createType,
-      content: storyContent,
-      backgroundColor: STORY_BACKGROUNDS[selectedBg],
-      createdAt: Date.now(),
-      expiresAt: Date.now() + 24 * 60 * 60 * 1000,
-      viewedBy: []
-    };
-
-    try {
-      await addDoc(collection(db, 'stories'), storyData);
-      setStoryContent('');
-      setShowCreateModal(false);
-    } catch (error) {
-      console.error("Error creating story:", error);
-    }
-  };
-
-  const handleViewStory = async (story: Story) => {
-    setViewingStory(story);
-    
-    // Mark as viewed
-    if (userProfile && !story.viewedBy?.includes(userProfile.id)) {
-      try {
-        await updateDoc(doc(db, 'stories', story.id), {
-          viewedBy: arrayUnion(userProfile.id)
-        });
-      } catch (error) {
-        console.error("Error marking story as viewed:", error);
-      }
-    }
-  };
-
-  const handleNextStory = () => {
-    const currentUserStories = groupedStories[viewingStory?.userId || ''] || [];
-    const currentIdx = currentUserStories.findIndex(s => s.id === viewingStory?.id);
-    
-    if (currentIdx < currentUserStories.length - 1) {
-      handleViewStory(currentUserStories[currentIdx + 1]);
-    } else {
-      // Move to next user's stories
-      const userIds = Object.keys(groupedStories);
-      const currentUserIdx = userIds.indexOf(viewingStory?.userId || '');
-      if (currentUserIdx < userIds.length - 1) {
-        const nextUserId = userIds[currentUserIdx + 1];
-        handleViewStory(groupedStories[nextUserId][0]);
-      } else {
-        setViewingStory(null);
-      }
-    }
-  };
-
-  const handlePrevStory = () => {
-    const currentUserStories = groupedStories[viewingStory?.userId || ''] || [];
-    const currentIdx = currentUserStories.findIndex(s => s.id === viewingStory?.id);
-    
-    if (currentIdx > 0) {
-      handleViewStory(currentUserStories[currentIdx - 1]);
-    }
-  };
 
   // Demo stories for initial experience
   const demoStories: Story[] = [
@@ -241,6 +173,74 @@ export default function StoriesCarousel({ lang, t, userProfile }: StoriesCarouse
     stories: userStories,
     hasUnviewed: userStories.some(s => !s.viewedBy?.includes(userProfile?.id || ''))
   }));
+
+  const handleCreateStory = async () => {
+    if (!storyContent.trim() || !userProfile) return;
+
+    const storyData: Omit<Story, 'id'> = {
+      userId: userProfile.id,
+      userName: userProfile.name,
+      userPhoto: userProfile.photo || '',
+      userClan: userProfile.clanName,
+      type: createType,
+      content: storyContent,
+      backgroundColor: STORY_BACKGROUNDS[selectedBg],
+      createdAt: Date.now(),
+      expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+      viewedBy: []
+    };
+
+    try {
+      await addDoc(collection(db, 'stories'), storyData);
+      setStoryContent('');
+      setShowCreateModal(false);
+    } catch (error) {
+      console.error("Error creating story:", error);
+    }
+  };
+
+  const handleViewStory = async (story: Story) => {
+    setViewingStory(story);
+    
+    // Mark as viewed
+    if (userProfile && !story.viewedBy?.includes(userProfile.id)) {
+      try {
+        await updateDoc(doc(db, 'stories', story.id), {
+          viewedBy: arrayUnion(userProfile.id)
+        });
+      } catch (error) {
+        console.error("Error marking story as viewed:", error);
+      }
+    }
+  };
+
+  const handleNextStory = () => {
+    const currentUserStories = allGrouped[viewingStory?.userId || ''] || [];
+    const currentIdx = currentUserStories.findIndex(s => s.id === viewingStory?.id);
+    
+    if (currentIdx < currentUserStories.length - 1) {
+      handleViewStory(currentUserStories[currentIdx + 1]);
+    } else {
+      // Move to next user's stories
+      const userIds = Object.keys(allGrouped);
+      const currentUserIdx = userIds.indexOf(viewingStory?.userId || '');
+      if (currentUserIdx < userIds.length - 1) {
+        const nextUserId = userIds[currentUserIdx + 1];
+        handleViewStory(allGrouped[nextUserId][0]);
+      } else {
+        setViewingStory(null);
+      }
+    }
+  };
+
+  const handlePrevStory = () => {
+    const currentUserStories = allGrouped[viewingStory?.userId || ''] || [];
+    const currentIdx = currentUserStories.findIndex(s => s.id === viewingStory?.id);
+    
+    if (currentIdx > 0) {
+      handleViewStory(currentUserStories[currentIdx - 1]);
+    }
+  };
 
   return (
     <>

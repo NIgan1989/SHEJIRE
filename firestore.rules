@@ -39,7 +39,7 @@ service cloud.firestore {
     // ===============================================================
     
     function isValidUser(data) {
-      return data.keys().hasOnly(['id', 'name', 'photo', 'zhuzId', 'tribeId', 'clanName', 'region', 'jetiAta', 'badges', 'verified', 'relatives', 'following', 'followers', 'followingClans', 'updatedAt', 'role']) &&
+      return data.keys().hasOnly(['id', 'name', 'photo', 'zhuzId', 'tribeId', 'clanName', 'region', 'jetiAta', 'badges', 'verified', 'relatives', 'following', 'followers', 'followingClans', 'updatedAt', 'role', 'isOnline', 'lastSeen']) &&
              isValidString(data.name, 1, 100) &&
              isValidOptionalString(data.photo, 0, 1000000) && // Base64 photos can be large
              data.jetiAta is list &&
@@ -115,7 +115,10 @@ service cloud.firestore {
       match /messages/{messageId} {
         allow read: if isAuthenticated() && request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants;
         allow create: if isAuthenticated() && request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants && request.resource.data.senderId == request.auth.uid;
-        allow update, delete: if false;
+        allow update: if isAuthenticated() && 
+          request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read', 'readAt']);
+        allow delete: if false;
       }
     }
   }
