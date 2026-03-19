@@ -103,3 +103,25 @@ export interface Connection {
   type: 'tuys' | 'zamandas' | 'tanys';
   confirmed: boolean;
 }
+
+export interface Message {
+  id: string;
+  conversationId: string;
+  senderId: string;
+  senderName: string;
+  senderPhoto?: string;
+  text: string;
+  read: boolean;
+  createdAt: number;
+}
+
+export interface Conversation {
+  id: string;
+  participants: string[];
+  participantNames: Record<string, string>;
+  participantPhotos: Record<string, string>;
+  lastMessage: string;
+  lastMessageTime: number;
+  lastMessageSenderId: string;
+  unreadCount: Record<string, number>;
+}

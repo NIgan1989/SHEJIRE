@@ -15,7 +15,8 @@ import {
   LogOut,
   Check,
   TreePine,
-  X as CloseIcon
+  X as CloseIcon,
+  MessageCircle
 } from 'lucide-react';
 import { Language, UserProfile } from '../types';
 import { SHEJIRE_DB, JETI_ATA_LABELS } from '../constants';
@@ -40,7 +41,8 @@ export default function ProfileSection({
   onUnfollow,
   currentUser,
   onCloseViewing,
-  onViewProfile
+  onViewProfile,
+  onMessage
 }: { 
   profile: UserProfile | null, 
   isOwnProfile?: boolean,
@@ -51,7 +53,8 @@ export default function ProfileSection({
   onUnfollow?: (id: string) => void,
   currentUser?: UserProfile | null,
   onCloseViewing?: () => void,
-  onViewProfile?: (profile: UserProfile) => void
+  onViewProfile?: (profile: UserProfile) => void,
+  onMessage?: (profile: UserProfile) => void
 }) {
   const [showRelatives, setShowRelatives] = React.useState(false);
   const [showPassport, setShowPassport] = React.useState(false);
@@ -432,6 +435,15 @@ export default function ProfileSection({
                     >
                       <div className="absolute inset-0 w-full h-full bg-gradient-to-r from-transparent via-white/30 to-transparent -skew-x-12 -translate-x-full group-hover/follow:animate-shine" />
                       {t("Жазылу", "Подписаться")}
+                    </button>
+                  )}
+                  {onMessage && (
+                    <button 
+                      onClick={() => onMessage(profile)}
+                      className="px-8 py-4 bg-white/[0.03] text-white/50 font-black rounded-2xl hover:bg-white/[0.06] hover:text-[#C8A84B] transition-all border border-white/10 shadow-xl flex items-center justify-center gap-2"
+                    >
+                      <MessageCircle size={18} />
+                      {t("Хабарлама жіберу", "Написать")}
                     </button>
                   )}
                 </div>
