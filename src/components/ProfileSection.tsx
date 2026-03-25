@@ -794,6 +794,9 @@ export default function ProfileSection({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             className="fixed inset-0 z-50 bg-[#0A0C10]/95 flex items-center justify-center p-4 backdrop-blur-md overflow-y-auto"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setShowPassport(false);
+            }}
           >
             <motion.div 
               initial={{ opacity: 0, scale: 0.9, rotateY: -10 }}
@@ -801,24 +804,24 @@ export default function ProfileSection({
               exit={{ opacity: 0, scale: 0.9, rotateY: 10 }}
               className="max-w-md w-full my-8 relative perspective-1000"
             >
-              <button 
-                onClick={() => setShowPassport(false)}
-                className="absolute -top-16 right-0 text-white/40 hover:text-[#C8A84B] flex items-center gap-2 font-black text-[10px] uppercase tracking-[0.3em] transition-colors"
-              >
-                <CloseIcon size={16} />
-                {t("Жабу", "Закрыть")}
-              </button>
-              
               {/* The Passport Card to be exported */}
               <div 
                 ref={passportRef}
                 className="bg-[#151921] border border-[#C8A84B]/30 rounded-2xl p-6 relative overflow-hidden shadow-[0_40px_100px_rgba(0,0,0,0.8),0_0_50px_rgba(200,168,75,0.1)] group/passport"
               >
+                <button
+                  type="button"
+                  onClick={() => setShowPassport(false)}
+                  className="absolute top-4 right-4 z-20 p-2 rounded-xl bg-black/20 border border-white/10 text-white/40 hover:text-[#C8A84B] hover:border-[#C8A84B]/30 hover:bg-black/30 transition-colors"
+                  aria-label={t('Жабу', 'Закрыть')}
+                >
+                  <CloseIcon size={18} />
+                </button>
                 {/* Background Pattern */}
-                <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/arabesque.png')] opacity-5 mix-blend-overlay scale-150" />
+                <div className="absolute inset-0 pointer-events-none bg-[url('https://www.transparenttextures.com/patterns/arabesque.png')] opacity-5 mix-blend-overlay scale-150" />
                 
                 {/* Decorative Corner */}
-                <div className="absolute -top-10 -right-10 w-32 h-32 bg-[#C8A84B]/10 rounded-full blur-3xl group-hover/passport:scale-150 transition-transform duration-1000" />
+                <div className="absolute -top-10 -right-10 pointer-events-none w-32 h-32 bg-[#C8A84B]/10 rounded-full blur-3xl group-hover/passport:scale-150 transition-transform duration-1000" />
                 
                 <div className="relative z-10 flex flex-col items-center text-center space-y-6">
                   <div className="relative">
