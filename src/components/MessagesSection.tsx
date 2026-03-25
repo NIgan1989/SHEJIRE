@@ -90,28 +90,31 @@ export default function MessagesSection({
       } as Conversation));
       setConversations(convos);
       setLoading(false);
-      
-      // Track online status from participant data
-      const participantIds = new Set<string>();
+
+      const participantIds = Array.from(new Set<string>());
       convos.forEach(c => c.participants.forEach(p => {
-        if (p !== userProfile.id) participantIds.add(p);
+        if (p !== userProfile.id) participantIds.push(p);
       }));
-      
-      // Check online status for all participants
-      participantIds.forEach(pid => {
-        getDocs(query(collection(db, 'users'), where('id', '==', pid))).then(snap => {
-          if (!snap.empty) {
-            const userData = snap.docs[0].data();
+
+      if (participantIds.length === 0) return;
+
+      const uniqueIds = [...new Set(participantIds)];
+      const batchSize = 10;
+      for (let i = 0; i < uniqueIds.length; i += batchSize) {
+        const batch = uniqueIds.slice(i, i + batchSize);
+        getDocs(query(collection(db, 'users'), where('id', 'in', batch))).then(snap => {
+          snap.docs.forEach(docSnap => {
+            const userData = docSnap.data();
             const isOnline = userData.isOnline && (Date.now() - (userData.lastSeen || 0)) < 60000;
             setOnlineUsers(prev => {
               const next = new Set(prev);
-              if (isOnline) next.add(pid);
-              else next.delete(pid);
+              if (isOnline) next.add(docSnap.id);
+              else next.delete(docSnap.id);
               return next;
             });
-          }
+          });
         }).catch(() => {});
-      });
+      }
     }, (error) => {
       handleFirestoreError(error, OperationType.LIST, path);
     });

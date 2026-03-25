@@ -41,7 +41,9 @@ export default function ProfileSection({
   currentUser,
   onCloseViewing,
   onViewProfile,
-  onMessage
+  onMessage,
+  onLogout,
+  onOpenMyShejire
 }: { 
   profile: UserProfile | null, 
   isOwnProfile?: boolean,
@@ -53,7 +55,9 @@ export default function ProfileSection({
   currentUser?: UserProfile | null,
   onCloseViewing?: () => void,
   onViewProfile?: (profile: UserProfile) => void,
-  onMessage?: (profile: UserProfile) => void
+  onMessage?: (profile: UserProfile) => void,
+  onLogout?: () => void,
+  onOpenMyShejire?: () => void
 }) {
   const [showRelatives, setShowRelatives] = React.useState(false);
   const [showPassport, setShowPassport] = React.useState(false);
@@ -495,10 +499,7 @@ export default function ProfileSection({
 
           {isOwnProfile && (
             <button 
-              onClick={() => {
-                localStorage.removeItem('user_profile');
-                window.location.reload();
-              }}
+              onClick={() => onLogout?.()}
               className="w-full p-5 mt-8 bg-red-500/[0.03] text-red-500/60 rounded-2xl hover:bg-red-500/10 hover:text-red-500 transition-all flex items-center justify-center gap-3 font-black text-sm border border-red-500/10 group/logout"
             >
               <LogOut size={20} className="group-hover:-translate-x-1 transition-transform" />
@@ -539,119 +540,89 @@ export default function ProfileSection({
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* Left Column: Jeti Ata Timeline */}
         <div className="lg:col-span-2 space-y-8">
-          <motion.div 
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="glass-card rounded-3xl p-6 shadow-2xl border-white/5 relative overflow-hidden"
-          >
-            {/* Background Decorative Element */}
-            <div className="absolute -right-20 -top-20 w-64 h-64 bg-[#C8A84B]/5 rounded-full blur-3xl" />
-
-            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-8 relative z-10">
-              <div className="space-y-1">
-                <h2 className="text-2xl font-serif font-black text-[#C8A84B] tracking-tight">{t("Жеті Ата", "Семь предков")}</h2>
-                <p className="text-[9px] text-white/20 uppercase tracking-[0.4em] font-black">{t("Сіздің тегіңіздің негізі", "Основа вашей родословной")}</p>
+          {isOwnProfile ? (
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="bg-gradient-to-br from-[#C8A84B]/10 via-[#C8A84B]/5 to-transparent border border-[#C8A84B]/20 rounded-3xl p-6 relative overflow-hidden shadow-2xl"
+            >
+              <div className="absolute -right-16 -bottom-16 opacity-5">
+                <TreePine size={220} />
               </div>
-              {isOwnProfile && (
-                <button 
-                  onClick={() => setIsEditingJetiAta(!isEditingJetiAta)}
-                  className="px-6 py-3 bg-white/[0.02] text-white/40 hover:text-[#C8A84B] hover:bg-white/[0.05] rounded-2xl border border-white/10 transition-all flex items-center gap-3 text-xs font-black uppercase tracking-widest shadow-lg"
-                >
-                  {isEditingJetiAta ? <CloseIcon size={16} /> : <Edit3 size={16} />}
-                  {isEditingJetiAta ? t("Болдырмау", "Отмена") : t("Өңдеу", "Редактировать")}
-                </button>
-              )}
-            </div>
-
-            <AnimatePresence mode="wait">
-              {isEditingJetiAta ? (
-                <motion.div 
-                  key="jeti-ata-edit"
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -10 }}
-                  className="space-y-6 relative z-10"
-                >
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    {editJetiAtaData.map((ata, idx) => (
-                      <div key={idx} className="relative group/item">
-                        <div className="absolute left-5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-xl bg-[#C8A84B]/10 border border-[#C8A84B]/30 flex items-center justify-center text-[11px] font-black text-[#C8A84B] group-focus-within/item:scale-110 group-focus-within/item:bg-[#C8A84B] group-focus-within/item:text-black transition-all duration-500">
-                          {idx + 1}
-                        </div>
-                        <div className="pl-16 pr-6 py-4 bg-white/[0.02] border border-white/10 rounded-2xl group-focus-within/item:border-[#C8A84B]/50 group-focus-within/item:bg-white/[0.05] transition-all duration-500">
-                          <label className="text-[9px] text-white/20 uppercase tracking-[0.3em] font-black block mb-1">
-                            {JETI_ATA_LABELS[lang][idx]}
-                          </label>
-                          <input 
-                            type="text"
-                            value={ata.name}
-                            onChange={e => {
-                              const newData = [...editJetiAtaData];
-                              newData[idx] = { ...ata, name: e.target.value };
-                              setEditJetiAtaData(newData);
-                            }}
-                            className="w-full bg-transparent text-[#F0ECD8] font-black focus:outline-none text-base placeholder:text-white/10"
-                            placeholder="..."
-                          />
-                        </div>
-                      </div>
-                    ))}
+              <div className="relative z-10 space-y-4">
+                <div className="flex items-center gap-3">
+                  <div className="p-2 bg-[#C8A84B]/20 rounded-xl">
+                    <TreePine size={18} className="text-[#C8A84B]" />
                   </div>
-                  <button 
-                    onClick={handleSaveJetiAta}
-                    className="w-full mt-8 py-5 bg-gradient-to-r from-[#C8A84B] to-[#E5C76B] text-black font-black rounded-2xl hover:brightness-110 active:scale-[0.98] transition-all shadow-2xl shadow-[#C8A84B]/20 relative overflow-hidden group/save2"
-                  >
-                    <div className="absolute inset-0 w-full h-full bg-gradient-to-r from-transparent via-white/30 to-transparent -skew-x-12 -translate-x-full group-hover/save2:animate-shine" />
-                    {t("Өзгерістерді сақтау", "Сохранить изменения")}
-                  </button>
-                </motion.div>
-              ) : (
-                <motion.div 
-                  key="jeti-ata-view"
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -10 }}
-                  className="relative space-y-10 z-10"
+                  <h3 className="text-xl font-serif font-black text-[#C8A84B] tracking-tight">{t('Менің шежірем', 'Моя родословная')}</h3>
+                </div>
+                <p className="text-sm text-white/50 leading-relaxed font-medium">
+                  {t(
+                    'Родословнаяңызды толтыру және ағашты қарау үшін бөлек бөлімге өтіңіз.',
+                    'Чтобы редактировать родословную и смотреть дерево, откройте отдельный раздел.'
+                  )}
+                </p>
+                <button
+                  onClick={() => onOpenMyShejire?.()}
+                  className="w-full md:w-auto px-6 py-3 bg-[#C8A84B] text-black text-[10px] font-black uppercase tracking-widest rounded-xl hover:scale-[1.02] active:scale-[0.98] transition-all shadow-lg shadow-[#C8A84B]/15"
                 >
-                  {/* Modern Timeline Line */}
-                  <div className="absolute left-[19px] top-4 bottom-4 w-0.5 bg-gradient-to-b from-[#C8A84B] via-[#C8A84B]/20 to-transparent" />
-                  
-                  {profile.jetiAta.map((ata, idx) => (
-                    <motion.div 
-                      key={idx}
-                      initial={{ opacity: 0, x: -20 }}
-                      whileInView={{ opacity: 1, x: 0 }}
-                      viewport={{ once: true }}
-                      transition={{ delay: idx * 0.1 }}
-                      className="relative pl-16 group"
-                    >
-                      <div className="absolute left-0 top-1.5 w-10 h-10 rounded-2xl bg-[#0A0C10] border-2 border-[#C8A84B]/30 flex items-center justify-center text-[11px] font-black text-[#C8A84B] group-hover:scale-110 group-hover:border-[#C8A84B] group-hover:bg-[#C8A84B] group-hover:text-black transition-all duration-500 z-10 shadow-xl">
-                        {idx + 1}
+                  {t('Ашу', 'Открыть')}
+                </button>
+              </div>
+            </motion.div>
+          ) : (
+            <motion.div 
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="glass-card rounded-3xl p-6 shadow-2xl border-white/5 relative overflow-hidden"
+            >
+              <div className="absolute -right-20 -top-20 w-64 h-64 bg-[#C8A84B]/5 rounded-full blur-3xl" />
+
+              <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-8 relative z-10">
+                <div className="space-y-1">
+                  <h2 className="text-2xl font-serif font-black text-[#C8A84B] tracking-tight">{t("Жеті Ата", "Семь предков")}</h2>
+                  <p className="text-[9px] text-white/20 uppercase tracking-[0.4em] font-black">{t("Сіздің тегіңіздің негізі", "Основа вашей родословной")}</p>
+                </div>
+              </div>
+
+              <motion.div
+                key="jeti-ata-view"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="relative space-y-10 z-10"
+              >
+                <div className="absolute left-[19px] top-4 bottom-4 w-0.5 bg-gradient-to-b from-[#C8A84B] via-[#C8A84B]/20 to-transparent" />
+
+                {profile.jetiAta.map((ata, idx) => (
+                  <motion.div
+                    key={idx}
+                    initial={{ opacity: 0, x: -20 }}
+                    whileInView={{ opacity: 1, x: 0 }}
+                    viewport={{ once: true }}
+                    transition={{ delay: idx * 0.1 }}
+                    className="relative pl-16 group"
+                  >
+                    <div className="absolute left-0 top-1.5 w-10 h-10 rounded-2xl bg-[#0A0C10] border-2 border-[#C8A84B]/30 flex items-center justify-center text-[11px] font-black text-[#C8A84B] group-hover:scale-110 group-hover:border-[#C8A84B] group-hover:bg-[#C8A84B] group-hover:text-black transition-all duration-500 z-10 shadow-xl">
+                      {idx + 1}
+                    </div>
+                    <div className="p-4 bg-white/[0.01] border border-white/5 rounded-2xl group-hover:bg-white/[0.04] group-hover:border-white/10 transition-all duration-500 relative overflow-hidden">
+                      <div className="absolute inset-0 w-full h-full bg-gradient-to-r from-transparent via-white/[0.02] to-transparent -skew-x-12 -translate-x-full group-hover:animate-shine" />
+                      <div className="text-[9px] text-white/20 uppercase tracking-[0.3em] font-black mb-1">
+                        {JETI_ATA_LABELS[lang][idx]}
                       </div>
-                      <div className="p-4 bg-white/[0.01] border border-white/5 rounded-2xl group-hover:bg-white/[0.04] group-hover:border-white/10 transition-all duration-500 relative overflow-hidden">
-                        {/* Subtle Shine on Hover */}
-                        <div className="absolute inset-0 w-full h-full bg-gradient-to-r from-transparent via-white/[0.02] to-transparent -skew-x-12 -translate-x-full group-hover:animate-shine" />
-                        
-                        <div className="text-[9px] text-white/20 uppercase tracking-[0.3em] font-black mb-1">
-                          {JETI_ATA_LABELS[lang][idx]}
-                        </div>
-                        <div className="text-xl font-serif font-black text-[#F0ECD8] group-hover:text-[#C8A84B] transition-colors tracking-tight">
-                          {ata.name || <span className="text-white/5 italic font-normal text-base">{t("Белгісіз", "Неизвестно")}</span>}
-                        </div>
+                      <div className="text-xl font-serif font-black text-[#F0ECD8] group-hover:text-[#C8A84B] transition-colors tracking-tight">
+                        {ata.name || <span className="text-white/5 italic font-normal text-base">{t("Белгісіз", "Неизвестно")}</span>}
                       </div>
-                    </motion.div>
-                  ))}
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </motion.div>
+                    </div>
+                  </motion.div>
+                ))}
+              </motion.div>
+            </motion.div>
+          )}
         </div>
 
-        {/* Right Column: Badges & Info */}
         <div className="space-y-8">
-          {/* Badges Bento */}
           <motion.div 
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -681,42 +652,43 @@ export default function ProfileSection({
             </div>
           </motion.div>
 
-          {/* Info Card */}
-          <motion.div 
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.3 }}
-            className="bg-gradient-to-br from-[#C8A84B]/10 via-[#C8A84B]/5 to-transparent border border-[#C8A84B]/20 rounded-3xl p-6 relative overflow-hidden group shadow-2xl"
-          >
-            <div className="absolute -right-16 -bottom-16 opacity-5 group-hover:scale-110 group-hover:-rotate-12 transition-transform duration-1000">
-              <TreePine size={240} />
-            </div>
-            <div className="relative z-10 space-y-6">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-[#C8A84B]/20 rounded-xl">
-                  <TreePine size={18} className="text-[#C8A84B]" />
-                </div>
-                <h3 className="text-xl font-serif font-black text-[#C8A84B] tracking-tight">{t("Шежіре мәртебесі", "Статус Шежире")}</h3>
+          {!isOwnProfile && (
+            <motion.div 
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.3 }}
+              className="bg-gradient-to-br from-[#C8A84B]/10 via-[#C8A84B]/5 to-transparent border border-[#C8A84B]/20 rounded-3xl p-6 relative overflow-hidden group shadow-2xl"
+            >
+              <div className="absolute -right-16 -bottom-16 opacity-5 group-hover:scale-110 group-hover:-rotate-12 transition-transform duration-1000">
+                <TreePine size={240} />
               </div>
-              <p className="text-sm text-white/50 leading-relaxed font-medium">
-                {t("Сіздің родословнаяңыз 85% толтырылған. Толық мәртебе алу үшін туыстарыңызды қосыңыз.", "Ваша родословная заполнена на 85%. Для получения полного статуса добавьте родственников.")}
-              </p>
-              <div className="space-y-3">
-                <div className="flex justify-between items-end">
-                  <span className="text-[10px] font-black text-[#C8A84B] uppercase tracking-widest">Progress</span>
-                  <span className="text-lg font-black text-[#F0ECD8]">85%</span>
+              <div className="relative z-10 space-y-6">
+                <div className="flex items-center gap-3">
+                  <div className="p-2 bg-[#C8A84B]/20 rounded-xl">
+                    <TreePine size={18} className="text-[#C8A84B]" />
+                  </div>
+                  <h3 className="text-xl font-serif font-black text-[#C8A84B] tracking-tight">{t("Шежіре мәртебесі", "Статус родословной")}</h3>
                 </div>
-                <div className="h-3 w-full bg-black/40 rounded-full overflow-hidden border border-white/5 p-0.5">
-                  <motion.div 
-                    initial={{ width: 0 }}
-                    animate={{ width: '85%' }}
-                    transition={{ duration: 1.5, ease: "easeOut" }}
-                    className="h-full bg-gradient-to-r from-[#C8A84B] to-[#E5C76B] rounded-full shadow-[0_0_15px_rgba(200,168,75,0.4)]"
-                  />
+                <p className="text-sm text-white/50 leading-relaxed font-medium">
+                  {t("Сіздің родословнаяңыз 85% толтырылған. Толық мәртебе алу үшін туыстарыңызды қосыңыз.", "Родословная заполнена на 85%. Для полного статуса добавьте родственников.")}
+                </p>
+                <div className="space-y-3">
+                  <div className="flex justify-between items-end">
+                    <span className="text-[10px] font-black text-[#C8A84B] uppercase tracking-widest">Progress</span>
+                    <span className="text-lg font-black text-[#F0ECD8]">85%</span>
+                  </div>
+                  <div className="h-3 w-full bg-black/40 rounded-full overflow-hidden border border-white/5 p-0.5">
+                    <motion.div 
+                      initial={{ width: 0 }}
+                      animate={{ width: '85%' }}
+                      transition={{ duration: 1.5, ease: "easeOut" }}
+                      className="h-full bg-gradient-to-r from-[#C8A84B] to-[#E5C76B] rounded-full shadow-[0_0_15px_rgba(200,168,75,0.4)]"
+                    />
+                  </div>
                 </div>
               </div>
-            </div>
-          </motion.div>
+            </motion.div>
+          )}
         </div>
       </div>
 

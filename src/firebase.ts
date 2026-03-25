@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 const env = (import.meta as any).env || {};
 const supabaseUrl = env.VITE_SUPABASE_URL || env.SUPABASE_URL;
 const supabaseAnonKey = env.VITE_SUPABASE_ANON_KEY || env.SUPABASE_ANON_KEY;
+const appUrl = env.VITE_APP_URL || env.APP_URL;
 
 export const DEMO_MODE = !supabaseUrl || !supabaseAnonKey;
 
@@ -12,7 +13,14 @@ if (DEMO_MODE) {
 
 export const supabase = DEMO_MODE
   ? (null as unknown as ReturnType<typeof createClient>)
-  : createClient(supabaseUrl, supabaseAnonKey);
+  : createClient(supabaseUrl, supabaseAnonKey, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true,
+        flowType: 'pkce'
+      }
+    });
 export const db = { provider: 'supabase' } as const;
 
 export interface User {
@@ -55,16 +63,79 @@ export class GoogleAuthProvider {
   providerId = 'google';
 }
 
+function getAuthRedirectTo() {
+  if (appUrl) return String(appUrl);
+  if (typeof window !== 'undefined') {
+    const origin = window.location.origin;
+    const path = window.location.pathname || '/';
+    return `${origin}${path}`;
+  }
+  return '';
+}
+
+function isDebugAuth() {
+  try {
+    if (typeof window === 'undefined') return false;
+    const url = new URL(window.location.href);
+    return url.searchParams.get('debugAuth') === '1' || sessionStorage.getItem('debugAuth') === '1';
+  } catch {
+    return false;
+  }
+}
+
 export async function signInWithPopup(_auth: typeof auth, _provider: GoogleAuthProvider) {
   if (DEMO_MODE) {
-    console.warn('Demo mode: signInWithPopup is a no-op');
-    return { data: null, error: null };
+    throw new Error('Supabase credentials are missing. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.');
+  }
+  if (isDebugAuth()) {
+    console.log('[auth] signInWithOAuth start', { redirectTo: getAuthRedirectTo() });
   }
   const result = await supabase.auth.signInWithOAuth({
     provider: 'google',
     options: {
-      redirectTo: window.location.origin
+      redirectTo: getAuthRedirectTo()
     }
+  });
+  if (result.error) {
+    throw result.error;
+  }
+  return result;
+}
+
+export async function signInWithEmailAndPassword(_auth: typeof auth, email: string, password: string) {
+  if (DEMO_MODE) {
+    throw new Error('Supabase credentials are missing. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.');
+  }
+  const result = await supabase.auth.signInWithPassword({ email, password });
+  if (result.error) {
+    throw result.error;
+  }
+  return result;
+}
+
+export async function createUserWithEmailAndPassword(_auth: typeof auth, email: string, password: string) {
+  if (DEMO_MODE) {
+    throw new Error('Supabase credentials are missing. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.');
+  }
+  const result = await supabase.auth.signUp({
+    email,
+    password,
+    options: {
+      emailRedirectTo: getAuthRedirectTo()
+    }
+  });
+  if (result.error) {
+    throw result.error;
+  }
+  return result;
+}
+
+export async function sendPasswordResetEmail(_auth: typeof auth, email: string) {
+  if (DEMO_MODE) {
+    throw new Error('Supabase credentials are missing. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.');
+  }
+  const result = await supabase.auth.resetPasswordForEmail(email, {
+    redirectTo: getAuthRedirectTo()
   });
   if (result.error) {
     throw result.error;
@@ -87,10 +158,53 @@ export function onAuthStateChanged(_auth: typeof auth, callback: (user: User | n
     callback(null);
     return () => {};
   }
-  supabase.auth.getUser().then(({ data }) => {
-    auth.currentUser = data.user ? mapAuthUser(data.user) : null;
-    callback(auth.currentUser);
-  });
+
+  const debug = isDebugAuth();
+  const url = new URL(window.location.href);
+  const error = url.searchParams.get('error');
+  const errorDescription = url.searchParams.get('error_description');
+  if (error) {
+    if (debug) {
+      console.warn('[auth] redirect error', { error, errorDescription });
+    }
+  }
+
+  const hasCode = !!url.searchParams.get('code');
+
+  supabase.auth.getSession()
+    .then(async ({ data }) => {
+      if (debug) {
+        console.log('[auth] getSession result', { hasSession: !!data.session, hasCode });
+      }
+      if (!data.session && hasCode) {
+        const code = url.searchParams.get('code') as string;
+        const exchanged = await supabase.auth.exchangeCodeForSession(code).catch((e) => ({ error: e } as any));
+        if (exchanged?.error) {
+          if (debug) {
+            console.warn('[auth] exchangeCodeForSession failed', exchanged.error);
+          }
+          auth.currentUser = null;
+          callback(null);
+          return;
+        }
+        url.searchParams.delete('code');
+        window.history.replaceState({}, document.title, `${url.pathname}${url.search}${url.hash}`);
+        const after = await supabase.auth.getSession();
+        if (debug) {
+          console.log('[auth] session after exchange', { hasSession: !!after.data.session });
+        }
+        auth.currentUser = after.data.session?.user ? mapAuthUser(after.data.session.user) : null;
+        callback(auth.currentUser);
+        return;
+      }
+
+      auth.currentUser = data.session?.user ? mapAuthUser(data.session.user) : null;
+      callback(auth.currentUser);
+    })
+    .catch(() => {
+      auth.currentUser = null;
+      callback(null);
+    });
 
   const { data } = supabase.auth.onAuthStateChange((_event, session) => {
     auth.currentUser = session?.user ? mapAuthUser(session.user) : null;
@@ -115,7 +229,7 @@ type FirestoreDocRef = {
 type WhereConstraint = {
   kind: 'where';
   field: string;
-  op: '==' | 'array-contains';
+  op: '==' | 'array-contains' | 'in';
   value: any;
 };
 
@@ -168,6 +282,101 @@ const sanitizePayload = (value: any): any => {
   return value;
 };
 
+const TABLE_FIELD_MAP: Record<string, Record<string, string>> = {
+  users: {
+    zhuzId: 'zhuzid',
+    tribeId: 'tribeid',
+    clanName: 'clanname',
+    jetiAta: 'jetiata',
+    followingClans: 'followingclans',
+    updatedAt: 'updatedat'
+  },
+  shejire: {
+    userId: 'userid',
+    userName: 'username',
+    zhuzId: 'zhuzid',
+    tribeId: 'tribeid',
+    clanName: 'clanname',
+    createdAt: 'createdat'
+  },
+  posts: {
+    authorId: 'authorid',
+    userName: 'username',
+    userClan: 'userclan',
+    userPhoto: 'userphoto',
+    createdAt: 'createdat'
+  },
+  comments: {
+    postId: 'postid',
+    userId: 'userid',
+    userName: 'username',
+    userPhoto: 'userphoto',
+    createdAt: 'createdat'
+  },
+  notifications: {
+    userId: 'userid',
+    fromId: 'fromid',
+    fromName: 'fromname',
+    postId: 'postid',
+    createdAt: 'createdat'
+  },
+  conversations: {
+    participantNames: 'participantnames',
+    participantPhotos: 'participantphotos',
+    lastMessage: 'lastmessage',
+    lastMessageTime: 'lastmessagetime',
+    lastMessageSenderId: 'lastmessagesenderid',
+    unreadCount: 'unreadcount'
+  },
+  messages: {
+    conversationId: 'conversationid',
+    senderId: 'senderid',
+    senderName: 'sendername',
+    senderPhoto: 'senderphoto',
+    createdAt: 'createdat'
+  },
+  bookmarks: {
+    userId: 'userid',
+    postId: 'postid',
+    createdAt: 'createdat'
+  }
+};
+
+const toDbField = (table: string, field: string) => {
+  if (!field) return field;
+  const parts = field.split('.');
+  const map = TABLE_FIELD_MAP[table] || {};
+  const root = parts[0];
+  const mappedRoot = map[root] || root.toLowerCase();
+  if (parts.length === 1) return mappedRoot;
+  return [mappedRoot, ...parts.slice(1)].join('.');
+};
+
+const fromDbField = (table: string, field: string) => {
+  const map = TABLE_FIELD_MAP[table] || {};
+  const reverse = Object.entries(map).reduce<Record<string, string>>((acc, [camel, db]) => {
+    acc[db] = camel;
+    return acc;
+  }, {});
+  return reverse[field] || field;
+};
+
+const toDbRow = (table: string, row: Record<string, any>) => {
+  const out: Record<string, any> = {};
+  for (const [key, value] of Object.entries(row)) {
+    out[toDbField(table, key)] = value;
+  }
+  return out;
+};
+
+const fromDbRow = (table: string, row: Record<string, any>) => {
+  const out: Record<string, any> = {};
+  for (const [key, value] of Object.entries(row)) {
+    out[fromDbField(table, key)] = value;
+  }
+  return out;
+};
+
 const getByPath = (obj: Record<string, any>, path: string) =>
   path.split('.').reduce<any>((acc, key) => (typeof acc === 'undefined' || acc === null ? undefined : acc[key]), obj);
 
@@ -209,11 +418,7 @@ const buildQuery = (path: string, constraints: FirestoreConstraint[]) => {
 
 const rowToDoc = (row: Record<string, any>) => ({
   id: String(row.id),
-  data: () => {
-    const copy = { ...row };
-    delete copy.id;
-    return copy;
-  }
+  data: () => ({ ...row })
 });
 
 export function collection(_db: unknown, path: string): FirestoreCollectionRef {
@@ -245,7 +450,7 @@ export function doc(arg1: any, arg2?: string, arg3?: string): FirestoreDocRef {
   };
 }
 
-export function where(field: string, op: '==' | 'array-contains', value: any): WhereConstraint {
+export function where(field: string, op: '==' | 'array-contains' | 'in', value: any): WhereConstraint {
   return { kind: 'where', field, op, value };
 }
 
@@ -309,6 +514,28 @@ const applyTransforms = (input: any): any => {
   return input;
 };
 
+const normalizeDbErrorMessage = (err: any) => {
+  if (!err) return 'Unknown error';
+  if (err instanceof Error) return err.message;
+  if (typeof err === 'string') return err;
+  const message = typeof err.message === 'string' ? err.message : null;
+  const details = typeof err.details === 'string' ? err.details : null;
+  const hint = typeof err.hint === 'string' ? err.hint : null;
+  const code = typeof err.code === 'string' ? err.code : null;
+  const parts = [message, details ? `details: ${details}` : null, hint ? `hint: ${hint}` : null, code ? `code: ${code}` : null].filter(Boolean);
+  if (parts.length) return parts.join(' | ');
+  try {
+    return JSON.stringify(err);
+  } catch {
+    return String(err);
+  }
+};
+
+const normalizeDbError = (err: any) => {
+  if (err instanceof Error) return err;
+  return new Error(normalizeDbErrorMessage(err));
+};
+
 export async function getDocs(source: FirestoreCollectionRef | FirestoreQuery) {
   if (DEMO_MODE) {
     return { docs: [], empty: true, forEach: () => {} };
@@ -319,15 +546,18 @@ export async function getDocs(source: FirestoreCollectionRef | FirestoreQuery) {
   let request: any = supabase.from(target.table).select('*');
 
   for (const constraint of allWheres) {
+    const field = toDbField(target.table, constraint.field);
     if (constraint.op === '==') {
-      request = request.eq(constraint.field, constraint.value);
+      request = request.eq(field, constraint.value);
+    } else if (constraint.op === 'in') {
+      request = request.in(field, constraint.value);
     } else {
-      request = request.contains(constraint.field, [constraint.value]);
+      request = request.contains(field, [constraint.value]);
     }
   }
 
   if (order) {
-    request = request.order(order.field, { ascending: order.direction !== 'desc' });
+    request = request.order(toDbField(target.table, order.field), { ascending: order.direction !== 'desc' });
   }
 
   if (limitConstraint) {
@@ -335,10 +565,10 @@ export async function getDocs(source: FirestoreCollectionRef | FirestoreQuery) {
   }
 
   const { data, error } = await request;
-  if (error) throw error;
+  if (error) throw normalizeDbError(error);
 
   const rows = (data || []) as Record<string, any>[];
-  const docs = rows.map(rowToDoc);
+  const docs = rows.map((row) => rowToDoc(fromDbRow(target.table, row)));
 
   return {
     docs,
@@ -355,20 +585,22 @@ export async function getDoc(docRef: FirestoreDocRef) {
   let request: any = supabase.from(target.table).select('*').eq('id', docRef.id);
 
   for (const fixed of target.fixedWheres) {
-    request = fixed.op === '==' ? request.eq(fixed.field, fixed.value) : request.contains(fixed.field, [fixed.value]);
+    const field = toDbField(target.table, fixed.field);
+    if (fixed.op === '==') {
+      request = request.eq(field, fixed.value);
+    } else if (fixed.op === 'in') {
+      request = request.in(field, fixed.value);
+    } else {
+      request = request.contains(field, [fixed.value]);
+    }
   }
 
   const { data, error } = await request.maybeSingle();
-  if (error) throw error;
+  if (error) throw normalizeDbError(error);
 
   return {
     exists: () => !!data,
-    data: () => {
-      if (!data) return undefined;
-      const row = { ...(data as Record<string, any>) };
-      delete row.id;
-      return row;
-    }
+    data: () => (data ? { ...fromDbRow(target.table, data as Record<string, any>) } : undefined)
   };
 }
 
@@ -380,17 +612,23 @@ export async function addDoc(collectionRef: FirestoreCollectionRef, data: Record
   }
   const target = resolveCollectionTarget(collectionRef.path);
   const payload = sanitizePayload(applyTransforms({ id: createId(), ...target.fixedData, ...data }));
-  const { data: inserted, error } = await supabase.from(target.table).insert(payload).select('id').single();
-  if (error) throw error;
+  const { data: inserted, error } = await supabase.from(target.table).insert(toDbRow(target.table, payload)).select('id').single();
+  if (error) throw normalizeDbError(error);
   return { id: String(inserted?.id || payload.id) };
 }
 
-export async function setDoc(docRef: FirestoreDocRef, data: Record<string, any>, _options?: { merge?: boolean }) {
+export async function setDoc(docRef: FirestoreDocRef, data: Record<string, any>, options?: { merge?: boolean }) {
   if (DEMO_MODE) return;
   const target = resolveCollectionTarget(docRef.collectionPath);
   const payload = sanitizePayload(applyTransforms({ id: docRef.id, ...target.fixedData, ...data }));
-  const { error } = await supabase.from(target.table).upsert(payload, { onConflict: 'id' });
-  if (error) throw error;
+
+  const { error } = await supabase
+    .from(target.table)
+    .upsert(toDbRow(target.table, payload), { onConflict: 'id' });
+
+  if (error) {
+    throw normalizeDbError(error);
+  }
 }
 
 export async function updateDoc(docRef: FirestoreDocRef, patch: Record<string, any>) {
@@ -442,13 +680,20 @@ export async function updateDoc(docRef: FirestoreDocRef, patch: Record<string, a
   }
 
   const target = resolveCollectionTarget(docRef.collectionPath);
-  let request: any = supabase.from(target.table).update(sanitizePayload(payload)).eq('id', docRef.id);
+  let request: any = supabase.from(target.table).update(toDbRow(target.table, sanitizePayload(payload))).eq('id', docRef.id);
   for (const fixed of target.fixedWheres) {
-    request = fixed.op === '==' ? request.eq(fixed.field, fixed.value) : request.contains(fixed.field, [fixed.value]);
+    const field = toDbField(target.table, fixed.field);
+    if (fixed.op === '==') {
+      request = request.eq(field, fixed.value);
+    } else if (fixed.op === 'in') {
+      request = request.in(field, fixed.value);
+    } else {
+      request = request.contains(field, [fixed.value]);
+    }
   }
 
   const { error } = await request;
-  if (error) throw error;
+  if (error) throw normalizeDbError(error);
 }
 
 export async function deleteDoc(docRef: FirestoreDocRef) {
@@ -456,10 +701,17 @@ export async function deleteDoc(docRef: FirestoreDocRef) {
   const target = resolveCollectionTarget(docRef.collectionPath);
   let request: any = supabase.from(target.table).delete().eq('id', docRef.id);
   for (const fixed of target.fixedWheres) {
-    request = fixed.op === '==' ? request.eq(fixed.field, fixed.value) : request.contains(fixed.field, [fixed.value]);
+    const field = toDbField(target.table, fixed.field);
+    if (fixed.op === '==') {
+      request = request.eq(field, fixed.value);
+    } else if (fixed.op === 'in') {
+      request = request.in(field, fixed.value);
+    } else {
+      request = request.contains(field, [fixed.value]);
+    }
   }
   const { error } = await request;
-  if (error) throw error;
+  if (error) throw normalizeDbError(error);
 }
 
 export function onSnapshot(
@@ -517,7 +769,7 @@ export interface FirestoreErrorInfo {
 
 export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
   const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
+    error: normalizeDbErrorMessage(error),
     authInfo: {
       userId: auth.currentUser?.uid,
       email: auth.currentUser?.email,

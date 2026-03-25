@@ -35,6 +35,7 @@ import { GoogleGenAI, FunctionDeclaration, Type } from "@google/genai";
 import { SHEJIRE_DB, JETI_ATA_LABELS } from './constants';
 import { Language, ShejireData, Zhuz, Tribe, UserProfile, Notification } from './types';
 import Onboarding from './components/Onboarding';
+import AuthModal from './components/AuthModal';
 import FeedSection from './components/FeedSection';
 import ProfileSection from './components/ProfileSection';
 import NotificationSection from './components/NotificationSection';
@@ -44,7 +45,7 @@ import EventsSection from './components/EventsSection';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { calculateBadges } from './utils/mockData';
-import { auth, db, handleFirestoreError, OperationType, signInWithPopup, GoogleAuthProvider, signOut, onAuthStateChanged, User as FirebaseUser, collection, doc, setDoc, onSnapshot, getDocs, query, where, orderBy, limit, getDocFromServer } from './firebase';
+import { auth, db, handleFirestoreError, OperationType, signInWithPopup, GoogleAuthProvider, signOut, onAuthStateChanged, User as FirebaseUser, collection, doc, setDoc, onSnapshot, getDocs, query, where, orderBy, limit, getDocFromServer, DEMO_MODE, supabase, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail } from './firebase';
 
 function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -99,6 +100,19 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<'home' | 'feed' | 'profile' | 'catalog' | 'tree' | 'my' | 'add' | 'about' | 'messages' | 'people' | 'notifications' | 'events'>('home');
   const [messageRecipient, setMessageRecipient] = useState<UserProfile | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const profileMenuRef = useRef<HTMLDivElement>(null);
+
+  // Close profile menu when clicking outside
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(event.target as Node)) {
+        setProfileMenuOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedZhuz, setSelectedZhuz] = useState<string | null>(null);
   const [isChatOpen, setIsChatOpen] = useState(false);
@@ -106,6 +120,7 @@ export default function App() {
   const [chatInput, setChatInput] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const [user, setUser] = useState<FirebaseUser | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
   const [allShejires, setAllShejires] = useState<ShejireData[]>([]);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(() => {
     const saved = localStorage.getItem('user_profile');
@@ -114,14 +129,97 @@ export default function App() {
   const [viewingProfile, setViewingProfile] = useState<UserProfile | null>(null);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [showOnboarding, setShowOnboarding] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authDebug, setAuthDebug] = useState<{ url: string; user: any; hasSession: boolean; error?: string | null; errorDescription?: string | null; code?: string | null } | null>(null);
 
   useEffect(() => {
-    // If no profile and not currently onboarding, show onboarding
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.get('debugAuth') === '1') {
+        sessionStorage.setItem('debugAuth', '1');
+      }
+
+      const readParams = (raw: string) => {
+        const params = new URLSearchParams(raw);
+        const error = params.get('error');
+        const errorDescription = params.get('error_description');
+        const errorCode = params.get('error_code');
+        return { error, errorDescription, errorCode };
+      };
+
+      const fromSearch = readParams(url.searchParams.toString());
+      const fromHash = url.hash.startsWith('#') ? readParams(url.hash.slice(1)) : { error: null, errorDescription: null, errorCode: null };
+      const error = fromSearch.error || fromHash.error;
+      const errorDescription = fromSearch.errorDescription || fromHash.errorDescription;
+      const errorCode = fromSearch.errorCode || fromHash.errorCode;
+
+      if (error) {
+        const details = [
+          errorCode ? `code: ${errorCode}` : null,
+          errorDescription ? `details: ${decodeURIComponent(errorDescription.replace(/\+/g, ' '))}` : null
+        ].filter(Boolean).join('\n');
+
+        alert(
+          `Ошибка входа через Google (Supabase).\n${details}\n\nЧаще всего причина: неверный Google Client Secret/ID или не добавлен redirect URI в Google Cloud (https://<project>.supabase.co/auth/v1/callback).\nПроверьте также Supabase → Authentication → URL Configuration (Site URL и Redirect URLs).`
+        );
+
+        url.searchParams.delete('error');
+        url.searchParams.delete('error_description');
+        url.searchParams.delete('error_code');
+        url.hash = '';
+        window.history.replaceState({}, document.title, `${url.pathname}${url.search}`);
+      }
+    } catch {
+    }
+  }, []);
+
+  useEffect(() => {
+    const enabled = typeof window !== 'undefined' && sessionStorage.getItem('debugAuth') === '1';
+    if (!enabled) {
+      setAuthDebug(null);
+      return;
+    }
+
+    const update = async () => {
+      try {
+        const url = new URL(window.location.href);
+        const { data } = await supabase.auth.getSession();
+        setAuthDebug({
+          url: window.location.href,
+          user: data.session?.user || null,
+          hasSession: !!data.session,
+          error: url.searchParams.get('error'),
+          errorDescription: url.searchParams.get('error_description'),
+          code: url.searchParams.get('code')
+        });
+      } catch {
+        setAuthDebug({
+          url: window.location.href,
+          user: null,
+          hasSession: false,
+          error: null,
+          errorDescription: null,
+          code: null
+        });
+      }
+    };
+
+    update();
+    const { data } = supabase.auth.onAuthStateChange(() => update());
+    return () => data.subscription.unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    if (!authChecked) return;
+    if (!user) {
+      setShowOnboarding(false);
+      return;
+    }
     if (!userProfile && !localStorage.getItem('onboarding_started')) {
       setShowOnboarding(true);
       localStorage.setItem('onboarding_started', 'true');
     }
-  }, [userProfile]);
+  }, [authChecked, user, userProfile]);
 
   // My Shejire State
   const [myShejire, setMyShejire] = useState<ShejireData>(() => {
@@ -153,19 +251,32 @@ export default function App() {
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
+      setAuthChecked(true);
+      const debugAuth = typeof window !== 'undefined' && (
+        new URL(window.location.href).searchParams.get('debugAuth') === '1' ||
+        sessionStorage.getItem('debugAuth') === '1'
+      );
+      if (debugAuth) {
+        console.log('[auth] state changed', {
+          uid: currentUser?.uid || null,
+          email: currentUser?.email || null,
+          displayName: currentUser?.displayName || null
+        });
+      }
       if (currentUser) {
-        // Sync userProfile ID with Firebase UID and update name if empty
+        setShowOnboarding(false);
+        localStorage.removeItem('onboarding_started');
         setUserProfile(prev => {
-          if (prev && (prev.id !== currentUser.uid || !prev.name)) {
-            const updated = { 
-              ...prev, 
-              id: currentUser.uid,
-              name: prev.name || currentUser.displayName || ''
-            };
+          const updated = { 
+            ...prev, 
+            id: currentUser.uid,
+            name: prev?.name || currentUser.displayName || '',
+            photo: prev?.photo || currentUser.photoURL || ''
+          };
+          if (prev) {
             localStorage.setItem('user_profile', JSON.stringify(updated));
-            return updated;
           }
-          return prev;
+          return updated;
         });
 
         const profilePath = `users/${currentUser.uid}`;
@@ -176,29 +287,49 @@ export default function App() {
             const syncedProfile = {
               ...remoteProfile,
               id: currentUser.uid,
-              name: remoteProfile.name || currentUser.displayName || ''
+              name: remoteProfile.name || currentUser.displayName || '',
+              photo: remoteProfile.photo || currentUser.photoURL || ''
             };
             setUserProfile(syncedProfile);
             localStorage.setItem('user_profile', JSON.stringify(syncedProfile));
             return;
           }
           setUserProfile(prev => {
-            if (!prev) return prev;
-            const normalizedProfile = saveProfileToDb(prev, currentUser.uid, currentUser.displayName || '');
+            const baseProfile: UserProfile = prev || {
+              id: currentUser.uid,
+              name: currentUser.displayName || '',
+              photo: currentUser.photoURL || '',
+              zhuzId: '',
+              tribeId: '',
+              clanName: '',
+              region: '',
+              jetiAta: Array.from({ length: 7 }, (_, i) => ({ level: i + 1, name: '' })),
+              badges: [],
+              verified: false,
+              relatives: [],
+              following: [],
+              followers: [],
+              followingClans: []
+            };
+            const normalizedProfile = saveProfileToDb(baseProfile, currentUser.uid, currentUser.displayName || '');
+            if (currentUser.photoURL) {
+              normalizedProfile.photo = currentUser.photoURL;
+            }
             localStorage.setItem('user_profile', JSON.stringify(normalizedProfile));
             return normalizedProfile;
           });
         }).catch(err => handleFirestoreError(err, OperationType.GET, profilePath));
 
-        // Fetch user's shejire from Firebase
         const q = query(collection(db, 'shejire'), where('userId', '==', currentUser.uid));
         const path = 'shejire';
         getDocs(q).then((snapshot) => {
           if (!snapshot.empty) {
             const data = snapshot.docs[0].data() as ShejireData;
-            setMyShejire({ ...data, id: snapshot.docs[0].id });
+            const ancestors = Array.isArray(data.ancestors)
+              ? (data.ancestors.length === 7 ? ['', ...data.ancestors] : data.ancestors)
+              : Array(8).fill('');
+            setMyShejire({ ...data, ancestors, id: snapshot.docs[0].id });
             
-            // Sync verified status to profile
             setUserProfile(prev => {
               if (prev) {
                 const updated = { ...prev, verified: data.verified || false };
@@ -209,6 +340,12 @@ export default function App() {
             });
           }
         }).catch(err => handleFirestoreError(err, OperationType.GET, path));
+      } else {
+        setUserProfile(null);
+        setViewingProfile(null);
+        setNotifications([]);
+        localStorage.removeItem('user_profile');
+        localStorage.removeItem('onboarding_started');
       }
     });
 
@@ -265,12 +402,16 @@ export default function App() {
     localStorage.setItem('my_shejire', JSON.stringify(myShejire));
     
     // Sync to Firebase if logged in
-    if (user && myShejire.zhuzId && myShejire.clanName && myShejire.ancestors.some(a => a.trim() !== '')) {
+    const ancestorsToStore = Array.isArray(myShejire.ancestors)
+      ? (myShejire.ancestors.length >= 8 ? myShejire.ancestors.slice(1, 8) : myShejire.ancestors.slice(0, 7))
+      : [];
+    if (user && ancestorsToStore.some(a => String(a || '').trim() !== '')) {
       const docId = myShejire.id || user.uid;
       const path = `shejire/${docId}`;
       const docRef = doc(collection(db, 'shejire'), docId);
       setDoc(docRef, {
         ...myShejire,
+        ancestors: ancestorsToStore,
         userId: user.uid,
         userName: user.displayName || '',
         createdAt: myShejire.createdAt || Date.now()
@@ -281,34 +422,90 @@ export default function App() {
   const handleSaveMyShejire = useCallback(async () => {
     localStorage.setItem('my_shejire', JSON.stringify(myShejire));
     if (!user) return;
+    const ancestorsToStore = Array.isArray(myShejire.ancestors)
+      ? (myShejire.ancestors.length >= 8 ? myShejire.ancestors.slice(1, 8) : myShejire.ancestors.slice(0, 7))
+      : [];
     const docId = myShejire.id || user.uid;
     const path = `shejire/${docId}`;
     const docRef = doc(collection(db, 'shejire'), docId);
     try {
       await setDoc(docRef, {
         ...myShejire,
+        ancestors: ancestorsToStore,
         userId: user.uid,
         userName: user.displayName || '',
         createdAt: myShejire.createdAt || Date.now()
       }, { merge: true });
+
+      const jetiAta = ancestorsToStore.map((name, idx) => ({ level: idx + 1, name }));
+      const profilePatch = {
+        zhuzId: myShejire.zhuzId,
+        tribeId: myShejire.tribeId,
+        clanName: myShejire.clanName,
+        jetiAta,
+        updatedAt: Date.now()
+      };
+      if (userProfile) {
+        const updatedProfile = { ...userProfile, ...profilePatch } as any;
+        setUserProfile(updatedProfile);
+        localStorage.setItem('user_profile', JSON.stringify(updatedProfile));
+      }
+      await setDoc(doc(db, 'users', user.uid), profilePatch as any, { merge: true });
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, path);
     }
   }, [myShejire, user]);
 
   const handleLogin = async () => {
+    if (DEMO_MODE) {
+      alert('Не настроены переменные Supabase. Добавьте VITE_SUPABASE_URL и VITE_SUPABASE_ANON_KEY, затем перезапустите проект.');
+      return;
+    }
+    setAuthModalOpen(true);
+  };
+
+  const handleGoogleLogin = async () => {
+    if (DEMO_MODE) {
+      throw new Error('Не настроены переменные Supabase. Добавьте VITE_SUPABASE_URL и VITE_SUPABASE_ANON_KEY, затем перезапустите проект.');
+    }
     const provider = new GoogleAuthProvider();
     try {
       await signInWithPopup(auth, provider);
     } catch (error) {
-      console.error("Login error:", error);
       const message = error instanceof Error ? error.message : String(error);
       if (message.includes('Unsupported provider') || message.includes('provider is not enabled')) {
-        alert("В Supabase не включен вход через Google. Откройте Supabase Dashboard → Authentication → Providers → Google и включите провайдер, затем попробуйте снова.");
-        return;
+        throw new Error('В Supabase не включен вход через Google. Откройте Supabase Dashboard → Authentication → Providers → Google и включите провайдер.');
       }
-      alert("Не удалось выполнить вход. Проверьте настройки Supabase Authentication и попробуйте снова.");
+      throw error;
     }
+  };
+
+  const handleEmailSignIn = async (email: string, password: string) => {
+    if (DEMO_MODE) {
+      throw new Error('Не настроены переменные Supabase. Добавьте VITE_SUPABASE_URL и VITE_SUPABASE_ANON_KEY, затем перезапустите проект.');
+    }
+    await signInWithEmailAndPassword(auth, email, password);
+    setAuthModalOpen(false);
+  };
+
+  const handleEmailSignUp = async (email: string, password: string) => {
+    if (DEMO_MODE) {
+      throw new Error('Не настроены переменные Supabase. Добавьте VITE_SUPABASE_URL и VITE_SUPABASE_ANON_KEY, затем перезапустите проект.');
+    }
+    const result = await createUserWithEmailAndPassword(auth, email, password);
+    setAuthModalOpen(false);
+    if (!result.data?.session) {
+      alert('Регистрация завершена. Проверьте почту: нужно подтвердить email, затем войдите.');
+    }
+  };
+
+  const handleResetPassword = async (email: string) => {
+    if (DEMO_MODE) {
+      throw new Error('Не настроены переменные Supabase. Добавьте VITE_SUPABASE_URL и VITE_SUPABASE_ANON_KEY, затем перезапустите проект.');
+    }
+    await sendPasswordResetEmail(auth, email);
+    setAuthModalOpen(false);
+    alert('Ссылка для сброса пароля отправлена на почту (если email зарегистрирован).');
   };
 
   const handleLogout = async () => {
@@ -323,6 +520,9 @@ export default function App() {
       });
       setUserProfile(null);
       setViewingProfile(null);
+      setNotifications([]);
+      localStorage.removeItem('user_profile');
+      localStorage.removeItem('onboarding_started');
     } catch (error) {
       console.error("Logout error:", error);
     }
@@ -476,6 +676,27 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#0A0C10] text-[#F0ECD8] font-sans selection:bg-[#C8A84B] selection:text-black">
+      <AuthModal
+        open={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        onEmailSignIn={handleEmailSignIn}
+        onEmailSignUp={handleEmailSignUp}
+        onResetPassword={handleResetPassword}
+        onGoogle={handleGoogleLogin}
+        t={t}
+      />
+      {authDebug && (
+        <div className="fixed top-20 left-4 z-[100] bg-black/80 border border-white/10 rounded-xl p-3 text-[10px] text-white/80 w-[360px]">
+          <div className="font-bold text-white mb-1">AUTH DEBUG</div>
+          <div className="break-all">url: {authDebug.url}</div>
+          <div>hasSession: {String(authDebug.hasSession)}</div>
+          <div className="break-all">user.id: {authDebug.user?.id || 'null'}</div>
+          <div className="break-all">user.email: {authDebug.user?.email || 'null'}</div>
+          <div className="break-all">code: {authDebug.code || 'null'}</div>
+          <div className="break-all">error: {authDebug.error || 'null'}</div>
+          <div className="break-all">error_description: {authDebug.errorDescription || 'null'}</div>
+        </div>
+      )}
       {/* Navigation */}
       <nav className="fixed top-0 left-0 right-0 z-50 bg-[#0A0C10]/80 backdrop-blur-xl border-b border-white/5">
         <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
@@ -501,11 +722,17 @@ export default function App() {
               <button
                 key={item.id}
                 onClick={() => {
-                  if ((item.id === 'feed' || item.id === 'messages') && !userProfile) {
-                    setShowOnboarding(true);
-                  } else {
-                    setActiveTab(item.id as any);
+                  if (item.id === 'feed' || item.id === 'messages') {
+                    if (!user) {
+                      handleLogin();
+                      return;
+                    }
+                    if (!userProfile) {
+                      setShowOnboarding(true);
+                      return;
+                    }
                   }
+                  setActiveTab(item.id as any);
                 }}
                 className={cn(
                   "hover:text-[#C8A84B] transition-colors relative py-1 flex items-center gap-1.5",
@@ -541,12 +768,14 @@ export default function App() {
             {/* Notifications */}
             <button
               onClick={() => {
-                if (!userProfile) {
+                if (!user) {
+                  handleLogin();
+                } else if (!userProfile) {
                   setShowOnboarding(true);
-                } else {
+                  } else {
                   setActiveTab('notifications' as any);
-                }
-              }}
+                  }
+                }}
               className="relative p-2 hover:bg-white/5 rounded-xl transition-colors hidden sm:block"
             >
               <Bell size={18} className={activeTab === 'notifications' ? "text-[#C8A84B]" : "text-white/40"} />
@@ -559,33 +788,87 @@ export default function App() {
 
             {/* User Menu */}
             {user ? (
-              <div className="flex items-center gap-2">
+              <div className="relative" ref={profileMenuRef}>
                 <button
-                  onClick={() => {
-                    if (!userProfile) {
-                      setShowOnboarding(true);
-                    } else {
-                      setViewingProfile(null);
-                      setActiveTab('profile');
-                    }
-                  }}
-                  className="w-8 h-8 rounded-xl overflow-hidden border border-white/10 hover:border-[#C8A84B]/40 transition-all hover:scale-105"
+                  onClick={() => setProfileMenuOpen(!profileMenuOpen)}
+                  className="flex items-center gap-2 px-2 py-1.5 rounded-full hover:bg-white/5 transition-all group"
                 >
-                  {user.photoURL ? (
-                    <img src={user.photoURL} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
-                  ) : (
-                    <div className="w-full h-full bg-white/5 flex items-center justify-center">
-                      <User size={14} className="text-white/40" />
-                    </div>
+                  <div className="w-8 h-8 rounded-full overflow-hidden border border-white/10 group-hover:border-[#C8A84B]/40 transition-all">
+                    {userProfile?.photo || user.photoURL ? (
+                      <img src={userProfile?.photo || user.photoURL!} alt={userProfile?.name || ''} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                    ) : (
+                      <div className="w-full h-full bg-[#C8A84B]/10 flex items-center justify-center">
+                        <User size={14} className="text-[#C8A84B]" />
+                      </div>
+                    )}
+                  </div>
+                  <span className="hidden sm:block text-sm font-medium text-white/80 max-w-[100px] truncate">
+                    {userProfile?.name || user.displayName || t('Пайдаланушы', 'Пользователь')}
+                  </span>
+                  <ChevronDown size={14} className={cn("text-white/40 transition-transform", profileMenuOpen && "rotate-180")} />
+                </button>
+
+                {/* Dropdown Menu */}
+                <AnimatePresence>
+                  {profileMenuOpen && (
+                    <motion.div
+                      initial={{ opacity: 0, y: 10, scale: 0.95 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: 10, scale: 0.95 }}
+                      transition={{ duration: 0.15 }}
+                      className="absolute right-0 top-full mt-2 w-56 bg-[#151921] border border-white/10 rounded-2xl shadow-2xl py-2 z-50"
+                    >
+                      <div className="px-4 py-3 border-b border-white/5 mb-2">
+                        <p className="text-sm font-bold text-white truncate">
+                          {userProfile?.name || user.displayName}
+                        </p>
+                        <p className="text-xs text-white/40 truncate">
+                          {user.email}
+                        </p>
+                      </div>
+
+                      <button
+                        onClick={() => {
+                          setProfileMenuOpen(false);
+                          if (!userProfile) {
+                            setShowOnboarding(true);
+                          } else {
+                            setViewingProfile(null);
+                            setActiveTab('profile');
+                          }
+                        }}
+                        className="w-full text-left px-4 py-2.5 text-sm text-white/80 hover:bg-white/5 hover:text-[#C8A84B] transition-colors flex items-center gap-3"
+                      >
+                        <UserCircle size={16} />
+                        {t('Менің профилім', 'Мой профиль')}
+                      </button>
+
+                      <button
+                        onClick={() => {
+                          setProfileMenuOpen(false);
+                          setActiveTab('my' as any);
+                        }}
+                        className="w-full text-left px-4 py-2.5 text-sm text-white/80 hover:bg-white/5 hover:text-[#C8A84B] transition-colors flex items-center gap-3"
+                      >
+                        <TreePine size={16} />
+                        {t('Менің шежірем', 'Моя родословная')}
+                      </button>
+
+                      <div className="h-px bg-white/5 my-2" />
+
+                      <button
+                        onClick={() => {
+                          setProfileMenuOpen(false);
+                          handleLogout();
+                        }}
+                        className="w-full text-left px-4 py-2.5 text-sm text-red-400 hover:bg-red-400/10 transition-colors flex items-center gap-3"
+                      >
+                        <LogOut size={16} />
+                        {t('Шығу', 'Выйти')}
+                      </button>
+                    </motion.div>
                   )}
-                </button>
-                <button
-                  onClick={handleLogout}
-                  className="p-2 hover:bg-white/5 rounded-xl transition-colors text-white/30 hover:text-red-400 hidden sm:block"
-                  title={t("Шығу", "Выйти")}
-                >
-                  <LogOut size={16} />
-                </button>
+                </AnimatePresence>
               </div>
             ) : (
               <button
@@ -632,11 +915,17 @@ export default function App() {
                     key={item.id}
                     onClick={() => {
                       setMobileMenuOpen(false);
-                      if ((item.id === 'feed' || item.id === 'messages' || item.id === 'profile') && !userProfile) {
-                        setShowOnboarding(true);
-                      } else {
-                        setActiveTab(item.id as any);
+                      if (item.id === 'feed' || item.id === 'messages' || item.id === 'profile') {
+                        if (!user) {
+                          handleLogin();
+                          return;
+                        }
+                        if (!userProfile) {
+                          setShowOnboarding(true);
+                          return;
+                        }
                       }
+                      setActiveTab(item.id as any);
                     }}
                     className={cn(
                       "flex items-center gap-2 px-4 py-3 rounded-xl text-xs font-bold transition-all",
@@ -668,11 +957,17 @@ export default function App() {
             <button
               key={item.id}
               onClick={() => {
-                if ((item.id === 'feed' || item.id === 'messages' || item.id === 'profile') && !userProfile) {
-                  setShowOnboarding(true);
-                } else {
-                  setActiveTab(item.id as any);
+                if (item.id === 'feed' || item.id === 'messages' || item.id === 'profile') {
+                  if (!user) {
+                    handleLogin();
+                    return;
+                  }
+                  if (!userProfile) {
+                    setShowOnboarding(true);
+                    return;
+                  }
                 }
+                setActiveTab(item.id as any);
               }}
               className={cn(
                 "flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-xl transition-all",
@@ -699,6 +994,7 @@ export default function App() {
                 lang={lang} 
                 t={t} 
                 userProfile={userProfile} 
+                onRequireLogin={handleLogin}
                 onViewProfile={(profile) => {
                   setViewingProfile(profile);
                   setActiveTab('profile');
@@ -723,6 +1019,10 @@ export default function App() {
                 isOwnProfile={!viewingProfile || viewingProfile.id === userProfile?.id}
                 lang={lang} 
                 t={t} 
+                onOpenMyShejire={() => {
+                  setViewingProfile(null);
+                  setActiveTab('my');
+                }}
                 onFollow={handleFollow}
                 onUnfollow={handleUnfollow}
                 currentUser={userProfile}
@@ -735,6 +1035,7 @@ export default function App() {
                   setMessageRecipient(profile);
                   setActiveTab('messages');
                 }}
+                onLogout={handleLogout}
                 onUpdateProfile={(newProfile) => {
                   const updatedProfile = { 
                     ...newProfile, 
@@ -826,6 +1127,24 @@ export default function App() {
                 exportShejire={exportShejire}
                 setIsChatOpen={setIsChatOpen}
                 setChatInput={setChatInput}
+              />
+            </div>
+          )}
+          {activeTab === 'my' && (
+            <div key="my">
+              <MyShejireSection
+                data={myShejire}
+                setData={setMyShejire}
+                lang={lang}
+                t={t}
+                onSave={handleSaveMyShejire}
+                onExport={exportShejire}
+                onAskAI={() => {
+                  setIsChatOpen(true);
+                  setChatInput(t('Сәлеметсіз бе! Мен өз руымды білмеймін, табуға көмектесіңізші.', 'Здравствуйте! Я не знаю свой род, помогите мне его найти.'));
+                }}
+                userProfile={userProfile}
+                allShejires={[...allShejires, ...(myShejire && !user && myShejire.clanName ? [myShejire] : [])]}
               />
             </div>
           )}
@@ -1294,20 +1613,26 @@ function CatalogSection({ lang, t }: { lang: Language, t: any }) {
             <div className="space-y-4">
               {tribe.clans && (
                 <div className="flex flex-wrap gap-2">
-                  {tribe.clans.map((c: any, i: number) => (
-                    <span key={i} className="px-3 py-1 bg-white/5 rounded-full text-xs text-white/60">
-                      {typeof c === 'string' ? c : (lang === 'kaz' ? c.name_kaz : c.name_rus)}
-                    </span>
-                  ))}
+                  {tribe.clans.map((c: any, i: number) => {
+                    const displayName = typeof c === 'string' ? c : (lang === 'kaz' ? (c.name_kaz || c.name_rus) : (c.name_rus || c.name_kaz));
+                    return (
+                      <span key={`clan-${i}`} className="px-3 py-1 bg-white/5 rounded-full text-xs text-white/60">
+                        {displayName}
+                      </span>
+                    );
+                  })}
                 </div>
               )}
-              {tribe.subtribes && (
+              {tribe.subtribes && tribe.subtribes !== tribe.clans && (
                 <div className="flex flex-wrap gap-2">
-                  {tribe.subtribes.map((c: any, i: number) => (
-                    <span key={i} className="px-3 py-1 bg-white/5 rounded-full text-xs text-white/60">
-                      {typeof c === 'string' ? c : (lang === 'kaz' ? c.name_kaz : c.name_rus)}
-                    </span>
-                  ))}
+                  {tribe.subtribes.map((c: any, i: number) => {
+                    const displayName = typeof c === 'string' ? c : (lang === 'kaz' ? (c.name_kaz || c.name_rus) : (c.name_rus || c.name_kaz));
+                    return (
+                      <span key={`subtribe-${i}`} className="px-3 py-1 bg-white/5 rounded-full text-xs text-white/60">
+                        {displayName}
+                      </span>
+                    );
+                  })}
                 </div>
               )}
               <p className="text-sm text-white/40 line-clamp-2 italic">
@@ -1324,7 +1649,7 @@ function CatalogSection({ lang, t }: { lang: Language, t: any }) {
 const ClanNode: React.FC<{ clan: any, lang: Language, allShejires: ShejireData[] }> = ({ clan, lang, allShejires }) => {
   const [expanded, setExpanded] = useState(false);
   const isString = typeof clan === 'string';
-  const name = isString ? clan : (lang === 'kaz' ? clan.name_kaz : clan.name_rus);
+  const name = isString ? clan : (lang === 'kaz' ? (clan.name_kaz || clan.name_rus) : (clan.name_rus || clan.name_kaz));
   const hasChildren = !isString && (clan.clans || clan.subtribes || clan.subclans);
   const children = hasChildren ? (clan.clans || clan.subtribes || clan.subclans) : [];
 
@@ -1594,7 +1919,7 @@ function MyShejireSection({ data, setData, lang, t, onSave, onExport, onAskAI, u
       className="max-w-7xl mx-auto px-4 py-12 space-y-12"
     >
       <div className="text-center space-y-4">
-        <h2 className="text-5xl font-serif font-bold tracking-tight">{t("Менің Шежірем", "Моё Шежире")}</h2>
+        <h2 className="text-5xl font-serif font-bold tracking-tight">{t("Менің Шежірем", "Моя родословная")}</h2>
         <p className="text-white/40 max-w-2xl mx-auto">{t("Жеті атаңызды толтырып, интерактивті ағаш түрінде көріңіз", "Заполните семь поколений и увидьте их в виде интерактивного дерева")}</p>
       </div>
 
@@ -1604,7 +1929,25 @@ function MyShejireSection({ data, setData, lang, t, onSave, onExport, onAskAI, u
           <div className="bg-white/[0.02] border border-white/10 rounded-[2.5rem] overflow-hidden relative group">
             <div className="absolute inset-0 bg-gradient-to-br from-[#C8A84B]/5 via-transparent to-blue-500/5 pointer-events-none" />
             <InteractiveTree 
-              user={userProfile || ({} as UserProfile)} 
+              user={{
+                id: userProfile?.id || 'local',
+                name: userProfile?.name || data.ancestors?.[0] || t('Пайдаланушы', 'Пользователь'),
+                photo: userProfile?.photo,
+                zhuzId: data.zhuzId,
+                tribeId: data.tribeId,
+                clanName: data.clanName,
+                region: userProfile?.region || '',
+                jetiAta: (Array.isArray(data.ancestors)
+                  ? (data.ancestors.length >= 8 ? data.ancestors.slice(1, 8) : data.ancestors.slice(0, 7))
+                  : []
+                ).map((name, idx) => ({ level: idx + 1, name })),
+                badges: userProfile?.badges || [],
+                verified: userProfile?.verified ?? false,
+                relatives: userProfile?.relatives || [],
+                following: userProfile?.following || [],
+                followers: userProfile?.followers || [],
+                followingClans: userProfile?.followingClans || []
+              } as UserProfile} 
               lang={lang} 
               t={t} 
               allShejires={allShejires} 

@@ -52,11 +52,13 @@ export default function FeedSection({
   lang, 
   t, 
   userProfile,
+  onRequireLogin,
   onViewProfile
 }: { 
   lang: Language, 
   t: any, 
   userProfile: UserProfile | null,
+  onRequireLogin?: () => Promise<void> | void,
   onViewProfile?: (profile: UserProfile) => void
 }) {
   const [posts, setPosts] = useState<any[]>([]);
@@ -149,7 +151,7 @@ export default function FeedSection({
       const notifPath = 'notifications';
       try {
         await addDoc(collection(db, notifPath), {
-          userId: post.userId,
+          userId: post.authorId,
           fromId: userProfile.id,
           fromName: userProfile.name,
           type: 'reaction',
@@ -256,7 +258,7 @@ export default function FeedSection({
     try {
       const snap = await getDoc(userRef);
       if (snap.exists()) {
-        onViewProfile(snap.data() as UserProfile);
+        onViewProfile({ ...(snap.data() as UserProfile), id: userId });
       }
     } catch (err) {
       console.error("Error fetching user profile:", err);
@@ -337,7 +339,7 @@ export default function FeedSection({
                 ))}
               </div>
               
-              {auth.currentUser ? (
+              {userProfile ? (
                 <button 
                   onClick={handleCreatePost}
                   disabled={!newPostContent.trim()}
@@ -348,12 +350,12 @@ export default function FeedSection({
               ) : (
                 <button 
                   onClick={async () => {
-                    const provider = new GoogleAuthProvider();
-                    try {
-                      await signInWithPopup(auth, provider);
-                    } catch (err) {
-                      console.error("Login error:", err);
+                    if (onRequireLogin) {
+                      await onRequireLogin();
+                      return;
                     }
+                    const provider = new GoogleAuthProvider();
+                    await signInWithPopup(auth, provider);
                   }}
                   className="w-full sm:w-auto px-8 py-2.5 bg-white/10 text-white font-black rounded-xl hover:bg-white/20 transition-all border border-white/20 text-sm"
                 >
