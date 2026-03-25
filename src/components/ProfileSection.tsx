@@ -25,6 +25,7 @@ import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { toPng } from 'html-to-image';
 import { db, doc, getDoc, collection, query, where, getDocs } from '../firebase';
+import InteractiveTree from './InteractiveTree';
 
 function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -43,7 +44,8 @@ export default function ProfileSection({
   onViewProfile,
   onMessage,
   onLogout,
-  onOpenMyShejire
+  onOpenMyShejire,
+  allShejires
 }: { 
   profile: UserProfile | null, 
   isOwnProfile?: boolean,
@@ -57,7 +59,8 @@ export default function ProfileSection({
   onViewProfile?: (profile: UserProfile) => void,
   onMessage?: (profile: UserProfile) => void,
   onLogout?: () => void,
-  onOpenMyShejire?: () => void
+  onOpenMyShejire?: () => void,
+  allShejires?: any[]
 }) {
   const [showRelatives, setShowRelatives] = React.useState(false);
   const [showPassport, setShowPassport] = React.useState(false);
@@ -329,7 +332,31 @@ export default function ProfileSection({
                         </div>
                       </div>
                       
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                        <div className="relative group/input">
+                          <select 
+                            value={editData?.zhuzId || ''}
+                            onChange={e => setEditData(prev => prev ? { ...prev, zhuzId: e.target.value } : null)}
+                            className="peer w-full bg-white/[0.02] border border-white/10 rounded-2xl px-6 py-5 min-h-[64px] text-[#C8A84B] font-black focus:outline-none focus:ring-2 focus:ring-[#C8A84B]/30 focus:border-[#C8A84B]/50 transition-all appearance-none cursor-pointer"
+                            id="zhuz-input"
+                          >
+                            <option value="" className="bg-[#151921] text-white/50">{t("Жүзді таңдаңыз", "Выберите жуз")}</option>
+                            {SHEJIRE_DB.map(z => (
+                              <option key={z.id} value={z.id} className="bg-[#151921] text-white">
+                                {lang === 'kaz' ? z.name_kaz : z.name_rus}
+                              </option>
+                            ))}
+                          </select>
+                          <label 
+                            htmlFor="zhuz-input"
+                            className="absolute left-6 -top-2.5 px-2 bg-[#0A0C10] text-[10px] uppercase tracking-[0.2em] text-[#C8A84B] font-black transition-all"
+                          >
+                            {t("Жүзіңіз", "Ваш жуз")}
+                          </label>
+                          <div className="absolute right-6 top-1/2 -translate-y-1/2 pointer-events-none text-white/30">
+                            <ChevronRight size={18} className="rotate-90" />
+                          </div>
+                        </div>
                         <div className="relative group/input">
                           <input 
                             type="text"
@@ -545,30 +572,36 @@ export default function ProfileSection({
             <motion.div
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
-              className="bg-gradient-to-br from-[#C8A84B]/10 via-[#C8A84B]/5 to-transparent border border-[#C8A84B]/20 rounded-3xl p-6 relative overflow-hidden shadow-2xl"
+              className="bg-gradient-to-br from-[#C8A84B]/10 via-[#C8A84B]/5 to-transparent border border-[#C8A84B]/20 rounded-3xl overflow-hidden relative shadow-2xl"
             >
-              <div className="absolute -right-16 -bottom-16 opacity-5">
+              <div className="absolute -right-16 -bottom-16 opacity-5 pointer-events-none">
                 <TreePine size={220} />
               </div>
-              <div className="relative z-10 space-y-4">
-                <div className="flex items-center gap-3">
-                  <div className="p-2 bg-[#C8A84B]/20 rounded-xl">
-                    <TreePine size={18} className="text-[#C8A84B]" />
+              <div className="relative z-10">
+                <div className="px-6 pt-6 pb-3 flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="p-2 bg-[#C8A84B]/20 rounded-xl">
+                      <TreePine size={18} className="text-[#C8A84B]" />
+                    </div>
+                    <h3 className="text-xl font-serif font-black text-[#C8A84B] tracking-tight">{t('Менің шежірем', 'Моя родословная')}</h3>
                   </div>
-                  <h3 className="text-xl font-serif font-black text-[#C8A84B] tracking-tight">{t('Менің шежірем', 'Моя родословная')}</h3>
+                  <button
+                    onClick={() => onOpenMyShejire?.()}
+                    className="px-4 py-2 bg-[#C8A84B] text-black text-[9px] font-black uppercase tracking-widest rounded-lg hover:scale-[1.02] active:scale-[0.98] transition-all shadow-lg shadow-[#C8A84B]/15"
+                  >
+                    {t('Толық ашу', 'Подробнее')}
+                  </button>
                 </div>
-                <p className="text-sm text-white/50 leading-relaxed font-medium">
-                  {t(
-                    'Родословнаяңызды толтыру және ағашты қарау үшін бөлек бөлімге өтіңіз.',
-                    'Чтобы редактировать родословную и смотреть дерево, откройте отдельный раздел.'
-                  )}
-                </p>
-                <button
-                  onClick={() => onOpenMyShejire?.()}
-                  className="w-full md:w-auto px-6 py-3 bg-[#C8A84B] text-black text-[10px] font-black uppercase tracking-widest rounded-xl hover:scale-[1.02] active:scale-[0.98] transition-all shadow-lg shadow-[#C8A84B]/15"
-                >
-                  {t('Ашу', 'Открыть')}
-                </button>
+                {profile && (
+                  <InteractiveTree
+                    user={profile}
+                    lang={lang}
+                    t={t}
+                    allShejires={allShejires || []}
+                    currentUserId={profile.id}
+                    compact={true}
+                  />
+                )}
               </div>
             </motion.div>
           ) : (
